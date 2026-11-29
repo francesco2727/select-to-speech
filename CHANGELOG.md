@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Black Settings Window After a Background Start**: when the GUI was started with `--background` (autostart, installers), opening the settings from the tray showed an empty black window until the app was restarted. The Linux runner showed the window and hid it right away to start Flutter, which left a view that never drew again; it now only realizes the view, so the window is mapped for the first time when the settings are opened.
+
 ## [v0.5.3] - 2026-11-28
 
 ### Added
