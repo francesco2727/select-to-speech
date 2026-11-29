@@ -9,7 +9,7 @@ import wave
 import pytest
 from unittest.mock import MagicMock, patch
 
-from select_to_speech.audio_player import AudioPlayer
+from select_to_speech.audio_player import _FRAMES_PER_BUFFER, AudioPlayer
 
 
 def play_wav(player, audio_data, sample_rate=22050):
@@ -90,6 +90,19 @@ class TestAudioPlayerPlayback:
         mock_stream.write.assert_called()
         mock_stream.stop_stream.assert_called_once()
         mock_stream.close.assert_called_once()
+
+    @patch("select_to_speech.audio_player.pyaudio.PyAudio")
+    def test_stream_opened_with_explicit_buffer_size(self, mock_pyaudio_class):
+        """The stream must not use PortAudio's minimal latency, which underruns under PipeWire"""
+        mock_pyaudio = MagicMock()
+        mock_pyaudio.open.return_value = MagicMock()
+        mock_pyaudio_class.return_value = mock_pyaudio
+
+        player = AudioPlayer()
+        assert play_wav(player, self.create_valid_wav_data(), 22050) is True
+
+        kwargs = mock_pyaudio.open.call_args.kwargs
+        assert kwargs["frames_per_buffer"] == _FRAMES_PER_BUFFER
 
     @patch("select_to_speech.audio_player.pyaudio.PyAudio")
     def test_play_empty_audio_data(self, mock_pyaudio_class):

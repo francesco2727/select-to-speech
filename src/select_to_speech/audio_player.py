@@ -24,6 +24,12 @@ logger = logging.getLogger(__name__)
 # Bytes written to the output stream per call: small enough to react quickly to stop/pause
 _CHUNK_BYTES = 4096
 
+# Frames per PortAudio buffer (~43 ms at Kokoro's 24 kHz). Left unspecified, PortAudio picks the
+# device's lowest latency (~8 ms on the PipeWire ALSA plugin), shorter than the graph cycle PipeWire
+# runs at when another app is playing (1024/48000 = ~21 ms): the buffer then underruns every cycle
+# and the voice crackles.
+_FRAMES_PER_BUFFER = 1024
+
 
 class AudioDucker:
     """Manages lowering background audio volumes asynchronously via a dedicated worker queue."""
@@ -254,6 +260,7 @@ class AudioPlayer:
                             rate=frame_rate,
                             output=True,
                             output_device_index=dev_id,
+                            frames_per_buffer=_FRAMES_PER_BUFFER,
                         )
                     return True
                 except Exception:
