@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [v0.5.4] - 2026-11-29
 
 ### Fixed
 - **Crackling Voice While Other Audio Plays**: when speech started while another app was playing (music, a video), the voice crackled. The playback stream was opened with PortAudio's lowest latency (~8 ms on the PipeWire ALSA device), shorter than the ~21 ms cycle PipeWire runs at when another stream is active, so its buffer ran dry every cycle. The stream now uses a 1024-frame buffer (~43 ms at 24 kHz), which removes the underruns.
