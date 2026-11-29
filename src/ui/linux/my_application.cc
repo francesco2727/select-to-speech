@@ -85,14 +85,16 @@ static void my_application_activate(GApplication* application) {
   FlView* view = fl_view_new(project);
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
+  gtk_widget_show(GTK_WIDGET(view));
   if (show_window) {
     gtk_widget_show(GTK_WIDGET(window));
-    gtk_widget_show(GTK_WIDGET(view));
     gtk_widget_grab_focus(GTK_WIDGET(view));
   } else {
-    gtk_widget_show(GTK_WIDGET(window));
-    gtk_widget_show(GTK_WIDGET(view));
-    gtk_widget_hide(GTK_WIDGET(window));
+    // Start the Flutter engine (it starts when the view is realized) without
+    // ever mapping the window. Showing the window and hiding it right away
+    // left a view that never rendered again: when the settings were opened
+    // later, the window stayed black.
+    gtk_widget_realize(GTK_WIDGET(view));
   }
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
