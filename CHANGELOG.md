@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Black Settings Window When Reopened on Wayland**: after closing the settings window, opening it again from the tray showed an empty black window (with a `--background` start, as after a login, this happened from the second open on). GTK destroys the window's Wayland surface when it is hidden and makes a new one when it is shown again, but only after the Flutter view is mapped, so Flutter's renderer found no surface to put its subsurface on and, the size being unchanged, never looked again. The Linux runner now makes the view go through a resize once the window is shown, so the renderer moves to the new surface and draws a frame.
+
 ## [v0.5.4] - 2026-11-29
 
 ### Fixed
