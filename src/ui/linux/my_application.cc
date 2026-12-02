@@ -25,6 +25,25 @@ static gboolean on_window_delete(GtkWidget* widget, GdkEvent* event, gpointer us
   return TRUE;
 }
 
+// Queues a resize on @widget and on every widget inside it.
+static void queue_resize_tree(GtkWidget* widget, gpointer user_data) {
+  gtk_widget_queue_resize(widget);
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_tree, nullptr);
+  }
+}
+
+// On Wayland, GTK destroys the window's surface when the window is hidden and
+// makes a new one when it is shown again, but only after the child widgets are
+// mapped. Flutter's renderer looks for the new surface when it is mapped or
+// resized, so on a reopen at the same size it finds none and the window stays
+// black. Once the window is really shown, make the view go through a resize so
+// the renderer moves to the new surface and asks for a frame.
+static gboolean on_window_map_event(GtkWidget* widget, GdkEvent* event, gpointer user_data) {
+  queue_resize_tree(GTK_WIDGET(user_data), nullptr);
+  return FALSE;
+}
+
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
@@ -84,6 +103,7 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  g_signal_connect(window, "map-event", G_CALLBACK(on_window_map_event), view);
 
   gtk_widget_show(GTK_WIDGET(view));
   if (show_window) {
