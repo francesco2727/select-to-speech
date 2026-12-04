@@ -1,9 +1,9 @@
+import sys
 from unittest.mock import MagicMock, patch
 
-import sys
+import pytest
 
-sys.path.insert(0, "/home/francescov/develop/select-to-speach/src")
-
+from select_to_speech import keyboard_handler as keyboard_handler_module
 from select_to_speech.keyboard_handler import KeyboardHandler
 
 
@@ -34,7 +34,11 @@ def test_keyboard_handler_format_hotkey():
     assert KeyboardHandler.format_hotkey("", "space") == "<space>"
 
 
-@patch("select_to_speech.keyboard_handler.keyboard.GlobalHotKeys")
+@pytest.mark.skipif(
+    keyboard_handler_module.keyboard is None or sys.platform == "win32",
+    reason="pynput backend (Linux only)",
+)
+@patch("select_to_speech.keyboard_handler.keyboard.GlobalHotKeys", create=True)
 def test_keyboard_handler_start_stop(mock_hotkeys_class):
     mock_listener = MagicMock()
     mock_hotkeys_class.return_value = mock_listener

@@ -55,6 +55,12 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_ocr_missing_summary": "Screen capture tools (KDE or wlroots).",
         "legacy_found": "[⚠] Leftovers of an old per-user installation were found:",
         "legacy_hint": "They can shadow the installed package and waste disk space. Remove them with:",
+        "install_header_win": "INSTALLATION INSTRUCTIONS (WINDOWS)",
+        "desc_win_clipboard": "Windows clipboard, used to read the text selected in the active application.",
+        "desc_win_ducking": "Windows audio session control (pycaw), enabling automatic background audio ducking during speech.",
+        "desc_win_capture": "Windows screen snipping, used to select the screen rectangle for OCR reading.",
+        "builtin_label": "built into Windows",
+        "win_langs_hint": "Run the Tesseract installer again and select the additional language data (e.g. Italian).",
     },
     "it": {
         "title": "SELECT-TO-SPEECH - CONTROLLO DIPENDENZE DI SISTEMA",
@@ -89,6 +95,12 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_ocr_missing_summary": "Strumenti per la cattura dell'area di schermo (KDE o wlroots).",
         "legacy_found": "[⚠] Trovati residui di una vecchia installazione per utente:",
         "legacy_hint": "Possono prevalere sul pacchetto installato e occupano spazio. Rimuovili con:",
+        "install_header_win": "ISTRUZIONI PER L'INSTALLAZIONE (WINDOWS)",
+        "desc_win_clipboard": "Appunti di Windows, usati per leggere il testo selezionato nell'applicazione attiva.",
+        "desc_win_ducking": "Controllo delle sessioni audio di Windows (pycaw), che abilita l'abbassamento automatico del volume (audio ducking) durante la lettura.",
+        "desc_win_capture": "Cattura schermo di Windows, usata per selezionare il rettangolo di schermo da leggere con l'OCR.",
+        "builtin_label": "integrato in Windows",
+        "win_langs_hint": "Esegui di nuovo l'installer di Tesseract e seleziona i dati linguistici aggiuntivi (es. italiano).",
     },
     "fr": {
         "title": "SELECT-TO-SPEECH - VÉRIFICATION DES DÉPENDANCES SYSTÈME",
@@ -123,6 +135,12 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_ocr_missing_summary": "Outils de capture d'écran (KDE ou wlroots).",
         "legacy_found": "[⚠] Des restes d'une ancienne installation par utilisateur ont été trouvés :",
         "legacy_hint": "Ils peuvent masquer le paquet installé et occupent de l'espace disque. Supprimez-les avec :",
+        "install_header_win": "INSTRUCTIONS D'INSTALLATION (WINDOWS)",
+        "desc_win_clipboard": "Presse-papiers de Windows, utilisé pour lire le texte sélectionné dans l'application active.",
+        "desc_win_ducking": "Contrôle des sessions audio de Windows (pycaw), permettant l'atténuation automatique du son en arrière-plan pendant la lecture.",
+        "desc_win_capture": "Capture d'écran de Windows, utilisée pour sélectionner le rectangle d'écran à lire par OCR.",
+        "builtin_label": "intégré à Windows",
+        "win_langs_hint": "Relancez l'installateur de Tesseract et sélectionnez les données linguistiques supplémentaires (ex. italien).",
     },
     "es": {
         "title": "SELECT-TO-SPEECH - VERIFICACIÓN DE DEPENDENCIAS DEL SISTEMA",
@@ -157,6 +175,12 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_ocr_missing_summary": "Herramientas para la captura del área de pantalla (KDE o wlroots).",
         "legacy_found": "[⚠] Se encontraron restos de una antigua instalación por usuario:",
         "legacy_hint": "Pueden ocultar el paquete instalado y ocupan espacio en disco. Elimínelos con:",
+        "install_header_win": "INSTRUCCIONES DE INSTALACIÓN (WINDOWS)",
+        "desc_win_clipboard": "Portapapeles de Windows, usado para leer el texto seleccionado en la aplicación activa.",
+        "desc_win_ducking": "Control de sesiones de audio de Windows (pycaw), que permite la atenuación automática de volumen durante la lectura.",
+        "desc_win_capture": "Recorte de pantalla de Windows, usado para seleccionar el rectángulo de pantalla para lectura OCR.",
+        "builtin_label": "integrado en Windows",
+        "win_langs_hint": "Ejecute de nuevo el instalador de Tesseract y seleccione los datos de idioma adicionales (ej. italiano).",
     },
 }
 
@@ -172,6 +196,18 @@ def _detect_language(lang_override: str | None = None) -> str:
             prefix = val.split("_")[0].split(".")[0].lower()
             if prefix in _CHECK_MESSAGES:
                 return prefix
+    if sys.platform == "win32":
+        # Windows sets none of those variables and names locales "Italian_Italy"
+        try:
+            import ctypes
+            import locale
+
+            lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            prefix = locale.windows_locale.get(lcid, "").split("_")[0].lower()
+            if prefix in _CHECK_MESSAGES:
+                return prefix
+        except Exception:
+            pass
     try:
         import locale
 
@@ -203,6 +239,15 @@ def _check_portaudio() -> bool:
     return False
 
 
+def _check_windows_ducking() -> bool:
+    """Check if the Windows audio session API bindings (pycaw) can be imported."""
+    try:
+        import pycaw  # noqa: F401
+    except (ImportError, OSError):
+        return False
+    return True
+
+
 def _check_pulseaudio() -> bool:
     """Check if libpulse or a running PulseAudio/PipeWire pulse socket is available."""
     import ctypes.util
@@ -217,6 +262,21 @@ def _check_pulseaudio() -> bool:
         if Path(path).exists():
             return True
     return False
+
+
+_WINGET_TESSERACT = "UB-Mannheim.TesseractOCR"
+
+
+def _pkgs_note(msg: dict[str, str], packages: str) -> str:
+    """``(packages: a b) `` for a missing dependency, or nothing without package names."""
+    return f"({msg['packages_label']} {packages}) " if packages else ""
+
+
+def _install_commands(packages: list[str], is_windows: bool) -> list[str]:
+    """Shell commands that install ``packages`` with the platform's package manager."""
+    if is_windows:
+        return [f"winget install -e --id {pkg}" for pkg in packages]
+    return [f"sudo pacman -S {' '.join(packages)}"]
 
 
 LEGACY_UNINSTALL_URL = (
@@ -255,6 +315,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     """
     lang_code = _detect_language(lang)
     msg = _CHECK_MESSAGES[lang_code]
+    is_windows = sys.platform == "win32"
 
     logger.info("\n==================================================================")
     logger.info(f"           {msg['title']}")
@@ -267,17 +328,21 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     # 1. Required Core Dependencies
     logger.info(msg["req_header"])
 
-    # wl-clipboard
-    desc_wl = msg["desc_wl"]
-    if shutil.which("wl-paste"):
-        logger.info(f"  ✓ wl-paste ({msg['package_label']} wl-clipboard)")
-        logger.info(f"    └─ {msg['purpose_label']} {desc_wl}")
+    if is_windows:
+        logger.info(f"  ✓ clipboard ({msg['builtin_label']})")
+        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_clipboard']}")
     else:
-        logger.error(
-            f"  ✗ wl-paste ({msg['package_label']} wl-clipboard) {msg['missing_req_tag']}"
-        )
-        logger.error(f"    └─ {msg['purpose_label']} {desc_wl}")
-        missing_required.append(("wl-paste", "wl-clipboard", desc_wl))
+        # wl-clipboard
+        desc_wl = msg["desc_wl"]
+        if shutil.which("wl-paste"):
+            logger.info(f"  ✓ wl-paste ({msg['package_label']} wl-clipboard)")
+            logger.info(f"    └─ {msg['purpose_label']} {desc_wl}")
+        else:
+            logger.error(
+                f"  ✗ wl-paste ({msg['package_label']} wl-clipboard) {msg['missing_req_tag']}"
+            )
+            logger.error(f"    └─ {msg['purpose_label']} {desc_wl}")
+            missing_required.append(("wl-paste", "wl-clipboard", desc_wl))
 
     # 2. Audio System & TTS Models (Required)
     logger.info(msg["req_audio_header"])
@@ -285,7 +350,8 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     # portaudio
     desc_portaudio = msg["desc_portaudio"]
     if _check_portaudio():
-        logger.info(f"  ✓ portaudio ({msg['library_label']} libportaudio.so)")
+        portaudio_lib = "PyAudio" if is_windows else "libportaudio.so"
+        logger.info(f"  ✓ portaudio ({msg['library_label']} {portaudio_lib})")
         logger.info(f"    └─ {msg['purpose_label']} {desc_portaudio}")
     else:
         logger.error(
@@ -316,32 +382,46 @@ def check_system_dependencies(lang: str | None = None) -> bool:
 
     # 3. Audio Server & Volume Management (Optional)
     logger.info(msg["opt_audio_header"])
-    desc_pulse = msg["desc_pulse"]
-    if _check_pulseaudio():
-        logger.info(f"  ✓ libpulse / PulseAudio ({msg['library_label']})")
-        logger.info(f"    └─ {msg['purpose_label']} {desc_pulse}")
+    if is_windows:
+        desc_ducking = msg["desc_win_ducking"]
+        if _check_windows_ducking():
+            logger.info(f"  ✓ pycaw ({msg['package_label']} pycaw)")
+            logger.info(f"    └─ {msg['purpose_label']} {desc_ducking}")
+        else:
+            logger.warning(
+                f"  ⚠ pycaw ({msg['package_label']} pycaw) {msg['missing_opt_tag']}"
+            )
+            logger.warning(f"    └─ {msg['purpose_label']} {desc_ducking}")
     else:
-        logger.warning(
-            f"  ⚠ libpulse ({msg['package_label']} libpulse) {msg['missing_opt_tag']}"
-        )
-        logger.warning(f"    └─ {msg['purpose_label']} {desc_pulse}")
-        missing_optional.append(("libpulse", "libpulse", desc_pulse))
+        desc_pulse = msg["desc_pulse"]
+        if _check_pulseaudio():
+            logger.info(f"  ✓ libpulse / PulseAudio ({msg['library_label']})")
+            logger.info(f"    └─ {msg['purpose_label']} {desc_pulse}")
+        else:
+            logger.warning(
+                f"  ⚠ libpulse ({msg['package_label']} libpulse) {msg['missing_opt_tag']}"
+            )
+            logger.warning(f"    └─ {msg['purpose_label']} {desc_pulse}")
+            missing_optional.append(("libpulse", "libpulse", desc_pulse))
 
     # 4. Optional OCR & Screen Capture Dependencies
     logger.info(msg["opt_ocr_header"])
 
     # tesseract binary
     desc_tess = msg["desc_tess"]
+    tess_pkg = _WINGET_TESSERACT if is_windows else "tesseract"
+    # On Windows the language data comes with the Tesseract installer itself
+    tess_lang_pkgs = "" if is_windows else "tesseract-data-ita tesseract-data-eng"
     has_tess = shutil.which("tesseract") is not None
     if has_tess:
-        logger.info(f"  ✓ tesseract ({msg['package_label']} tesseract)")
+        logger.info(f"  ✓ tesseract ({msg['package_label']} {tess_pkg})")
         logger.info(f"    └─ {msg['purpose_label']} {desc_tess}")
     else:
         logger.warning(
-            f"  ⚠ tesseract ({msg['package_label']} tesseract) {msg['missing_opt_tag']}"
+            f"  ⚠ tesseract ({msg['package_label']} {tess_pkg}) {msg['missing_opt_tag']}"
         )
         logger.warning(f"    └─ {msg['purpose_label']} {desc_tess}")
-        missing_optional.append(("tesseract", "tesseract", desc_tess))
+        missing_optional.append(("tesseract", tess_pkg, desc_tess))
 
     # tesseract language packs
     desc_langs = msg["desc_langs"]
@@ -369,13 +449,13 @@ def check_system_dependencies(lang: str | None = None) -> bool:
                     logger.info(f"    └─ {msg['purpose_label']} {desc_langs}")
                 else:
                     logger.warning(
-                        f"  ⚠ tesseract language packs ({msg['packages_label']} tesseract-data-ita tesseract-data-eng) {msg['missing_opt_tag']}"
+                        f"  ⚠ tesseract language packs {_pkgs_note(msg, tess_lang_pkgs)}{msg['missing_opt_tag']}"
                     )
                     logger.warning(f"    └─ {msg['purpose_label']} {desc_langs}")
                     missing_optional.append(
                         (
                             "tesseract language packs",
-                            "tesseract-data-ita tesseract-data-eng",
+                            tess_lang_pkgs,
                             desc_langs,
                         )
                     )
@@ -383,50 +463,55 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             pass
     else:
         logger.warning(
-            f"  ⚠ tesseract language packs ({msg['packages_label']} tesseract-data-ita tesseract-data-eng) {msg['missing_opt_tag']}"
+            f"  ⚠ tesseract language packs {_pkgs_note(msg, tess_lang_pkgs)}{msg['missing_opt_tag']}"
         )
         logger.warning(f"    └─ {msg['purpose_label']} {desc_langs}")
         missing_optional.append(
             (
                 "tesseract language packs",
-                "tesseract-data-ita tesseract-data-eng",
+                tess_lang_pkgs,
                 desc_langs,
             )
         )
 
-    # spectacle (or slurp+grim)
-    has_spectacle = shutil.which("spectacle") is not None
-    has_grim_slurp = (
-        shutil.which("grim") is not None and shutil.which("slurp") is not None
-    )
-    desc_spectacle = msg["desc_spectacle"]
-    desc_slurp_grim = msg["desc_slurp_grim"]
-
-    if has_spectacle:
-        logger.info(f"  ✓ spectacle ({msg['package_label']} spectacle)")
-        logger.info(f"    └─ {msg['purpose_label']} {desc_spectacle}")
-    elif has_grim_slurp:
-        logger.info(f"  ✓ slurp & grim ({msg['packages_label']} slurp grim)")
-        logger.info(f"    └─ {msg['purpose_label']} {desc_slurp_grim}")
+    # screen region capture: built in on Windows, spectacle (or slurp+grim) on Linux
+    if is_windows:
+        logger.info(f"  ✓ screen snipping ({msg['builtin_label']})")
+        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_capture']}")
     else:
-        logger.warning(
-            f"  ⚠ spectacle (slurp + grim) ({msg['packages_label']} spectacle slurp grim) {msg['missing_opt_tag']}"
+        has_spectacle = shutil.which("spectacle") is not None
+        has_grim_slurp = (
+            shutil.which("grim") is not None and shutil.which("slurp") is not None
         )
-        logger.warning(f"    └─ {msg['purpose_label']} {msg['desc_ocr_missing']}")
-        missing_optional.append(
-            (
-                "spectacle (slurp+grim)",
-                "spectacle slurp grim",
-                msg["desc_ocr_missing_summary"],
+        desc_spectacle = msg["desc_spectacle"]
+        desc_slurp_grim = msg["desc_slurp_grim"]
+
+        if has_spectacle:
+            logger.info(f"  ✓ spectacle ({msg['package_label']} spectacle)")
+            logger.info(f"    └─ {msg['purpose_label']} {desc_spectacle}")
+        elif has_grim_slurp:
+            logger.info(f"  ✓ slurp & grim ({msg['packages_label']} slurp grim)")
+            logger.info(f"    └─ {msg['purpose_label']} {desc_slurp_grim}")
+        else:
+            logger.warning(
+                f"  ⚠ spectacle (slurp + grim) ({msg['packages_label']} spectacle slurp grim) {msg['missing_opt_tag']}"
             )
-        )
+            logger.warning(f"    └─ {msg['purpose_label']} {msg['desc_ocr_missing']}")
+            missing_optional.append(
+                (
+                    "spectacle (slurp+grim)",
+                    "spectacle slurp grim",
+                    msg["desc_ocr_missing_summary"],
+                )
+            )
 
     # Summary & Installation instructions
     if missing_required or missing_optional or missing_models:
         logger.info(
             "\n=================================================================="
         )
-        logger.info(f"           {msg['install_header']}")
+        header_key = "install_header_win" if is_windows else "install_header"
+        logger.info(f"           {msg[header_key]}")
         logger.info(
             "=================================================================="
         )
@@ -438,7 +523,8 @@ def check_system_dependencies(lang: str | None = None) -> bool:
                 logger.error(f"  • {cmd} ({pkg})")
                 logger.error(f"    └─ {msg['purpose_label']} {desc}")
             logger.error(f"\n  {msg['req_cmd_hint']}")
-            logger.error(f"     sudo pacman -S {' '.join(req_pkgs)}")
+            for line in _install_commands(req_pkgs, is_windows):
+                logger.error(f"     {line}")
 
         if missing_models:
             for model_id, desc in missing_models:
@@ -453,13 +539,17 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             )
             logger.warning(f"\n{msg['missing_opt_summary']}")
             for cmd, pkg, desc in missing_optional:
-                logger.warning(f"  • {cmd} ({pkg})")
+                logger.warning(f"  • {cmd} ({pkg})" if pkg else f"  • {cmd}")
                 logger.warning(f"    └─ {msg['purpose_label']} {desc}")
-            logger.warning(f"\n  {msg['opt_cmd_hint']}")
-            logger.warning(f"     sudo pacman -S {' '.join(all_opt)}")
+            if all_opt:
+                logger.warning(f"\n  {msg['opt_cmd_hint']}")
+                for line in _install_commands(all_opt, is_windows):
+                    logger.warning(f"     {line}")
+            if is_windows and any(not pkg for _, pkg, _ in missing_optional):
+                logger.warning(f"\n  👉 {msg['win_langs_hint']}")
         logger.info("")
 
-    legacy = find_legacy_install()
+    legacy = [] if is_windows else find_legacy_install()
     if legacy:
         logger.warning(f"\n{msg['legacy_found']}")
         for path in legacy:
@@ -535,9 +625,9 @@ def list_audio_devices() -> None:
         logger.info(f"  Channels: {dev['channels']}")
         logger.info(f"  Sample Rate: {dev['sample_rate']} Hz\n")
 
-    logger.info(
-        "To use a specific device, edit ~/.config/select-to-speech/config.yaml:"
-    )
+    from .config import get_config_dir
+
+    logger.info(f"To use a specific device, edit {get_config_dir() / 'config.yaml'}:")
     logger.info("  audio:")
     logger.info("    device_id: <device_number>\n")
 
@@ -546,11 +636,22 @@ def get_hardware_info() -> dict:
     """Detect CPU model and calculate optimal threads for neural inference."""
     model_name = "Unknown CPU"
     try:
-        with open("/proc/cpuinfo") as f:
-            for line in f:
-                if "model name" in line:
-                    model_name = line.split(":", 1)[1].strip()
-                    break
+        if sys.platform == "win32":
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as key:
+                model_name = str(
+                    winreg.QueryValueEx(key, "ProcessorNameString")[0]
+                ).strip()
+        else:
+            with open("/proc/cpuinfo") as f:
+                for line in f:
+                    if "model name" in line:
+                        model_name = line.split(":", 1)[1].strip()
+                        break
     except Exception:
         pass
 

@@ -5,6 +5,7 @@ from logging.handlers import RotatingFileHandler
 import os
 import signal
 import sys
+import tempfile
 import threading
 import queue
 import time
@@ -13,9 +14,9 @@ from typing import Optional
 
 from lingua import Language, LanguageDetectorBuilder
 
-from .config import load_config, AppConfig
+from .config import load_config, get_log_dir, AppConfig
 from .keyboard_handler import KeyboardHandler
-from .selection_listener import WaylandSelectionListener
+from .selection_listener import create_selection_listener
 from .tts_engine import get_tts_engine
 from .audio_player import AudioPlayer
 from .ocr_engine import OcrEngine, ocr_missing_message
@@ -104,7 +105,7 @@ class SelectToSpeechApp:
             num_threads=threads, provider=provider
         )
         self._lingua_detector = self._build_lingua_detector()
-        self.selection_listener = WaylandSelectionListener()
+        self.selection_listener = create_selection_listener()
         self.keyboard_handler = self._make_keyboard_handler()
 
         self.should_exit = False
@@ -129,9 +130,7 @@ class SelectToSpeechApp:
         level = logging.DEBUG if self.config.debug else logging.INFO
 
         # Setup file logging with rotation (5MB max per file, 2 backups)
-        log_dir = Path.home() / ".local" / "state" / "select-to-speech"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        log_file = log_dir / "app.log"
+        log_file = get_log_dir() / "app.log"
 
         handlers: list[logging.Handler] = [
             RotatingFileHandler(
@@ -418,7 +417,7 @@ class SelectToSpeechApp:
 
         def _capture_and_read():
             try:
-                runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+                runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
                 out_path = Path(runtime_dir) / "select_to_speech_ocr.png"
                 success = ScreenCapture.capture_region(out_path)
                 if success:
@@ -630,8 +629,10 @@ class SelectToSpeechApp:
             logger.info("Press Ctrl+C to exit")
 
             # Keep the application running
+            # (signal.pause() does not exist on Windows; a timed wait also lets
+            # the main thread run the signal handlers there.)
             while not self.should_exit:
-                signal.pause()
+                time.sleep(0.2)
 
         except KeyboardInterrupt:
             logger.info("Interrupted by user")

@@ -1,9 +1,6 @@
 import pytest
 from unittest.mock import MagicMock, patch
-
 import sys
-
-sys.path.insert(0, "/home/francescov/develop/select-to-speach/src")
 
 from select_to_speech.tts_engine import BaseTTSEngine
 from select_to_speech.config import VoiceConfig
