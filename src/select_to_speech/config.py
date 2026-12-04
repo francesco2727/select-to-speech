@@ -9,6 +9,11 @@ import yaml
 from pydantic import BaseModel, Field
 
 
+def _platform_default(linux: str, windows: str):
+    """Default factory for a setting whose default differs on Windows."""
+    return lambda: windows if sys.platform == "win32" else linux
+
+
 class AudioConfig(BaseModel):
     """Audio playback configuration"""
 
@@ -25,8 +30,10 @@ class AudioConfig(BaseModel):
 class VoiceConfig(BaseModel):
     """Voice configuration"""
 
-    engine: Literal["kokoro", "piper"] = Field(
-        "kokoro", description="TTS engine: 'kokoro' or 'piper'"
+    engine: Literal["kokoro", "piper", "windows"] = Field(
+        default_factory=_platform_default("kokoro", "windows"),
+        description="TTS engine: 'kokoro', 'piper', or 'windows' (voices installed "
+        "in Windows; the default there, and only available there)",
     )
     model: str = Field("kokoro-multi-lang-v1_0", description="Kokoro model ID")
     language: str = Field("it", description="Default language code")
@@ -47,6 +54,11 @@ class VoiceConfig(BaseModel):
         default_factory=dict,
         description="Piper: map of language codes to voice references ('voice_key' or 'voice_key#speaker_id')",
     )
+    windows_language_models: dict[str, str] = Field(
+        default_factory=dict,
+        description="Windows voices: map of language codes to voice ids; a language "
+        "left out uses the first voice installed for it",
+    )
     piper_precision: Literal["int8", "fp16", "fp32"] = Field(
         "int8", description="Piper model precision to download and load"
     )
@@ -60,16 +72,11 @@ class VoiceConfig(BaseModel):
 
     def active_language_models(self) -> dict[str, str]:
         """Language → voice map of the active engine."""
-        return (
-            self.piper_language_models
-            if self.engine == "piper"
-            else self.language_models
-        )
-
-
-def _platform_default(linux: str, windows: str):
-    """Default factory for a setting whose default differs on Windows."""
-    return lambda: windows if sys.platform == "win32" else linux
+        if self.engine == "piper":
+            return self.piper_language_models
+        if self.engine == "windows":
+            return self.windows_language_models
+        return self.language_models
 
 
 class KeyboardConfig(BaseModel):
@@ -180,7 +187,11 @@ def _migrate_config_dict(config_dict: dict) -> dict:
             voice["model"] = "kokoro-multi-lang-v1_0"
         elif model == "kokoro-v1.0-int8":
             voice["model"] = "kokoro-int8-multi-lang-v1_0"
-        if voice.get("engine") not in ("kokoro", "piper"):
+        engine = voice.get("engine")
+        if engine == "windows" and sys.platform != "win32":
+            # A configuration carried over from Windows: those voices do not exist here
+            voice["engine"] = "kokoro"
+        elif engine not in ("kokoro", "piper", "windows"):
             voice["engine"] = "kokoro"
         if voice.get("piper_precision") not in (None, "int8", "fp16", "fp32"):
             voice["piper_precision"] = "int8"

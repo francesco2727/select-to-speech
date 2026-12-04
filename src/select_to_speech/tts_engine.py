@@ -3,6 +3,7 @@
 import logging
 import queue
 import re
+import sys
 import threading
 from abc import ABC, abstractmethod
 from collections import OrderedDict
@@ -1013,9 +1014,12 @@ class PiperEngine(_SherpaEngine):
 
 def tts_engine_class(config: VoiceConfig) -> type[BaseTTSEngine]:
     """Engine class for the configured ``voice.engine``."""
-    return (
-        PiperEngine if getattr(config, "engine", "kokoro") == "piper" else KokoroEngine
-    )
+    engine = getattr(config, "engine", "kokoro")
+    if engine == "windows" and sys.platform == "win32":
+        from .windows.sapi_engine import WindowsVoiceEngine
+
+        return WindowsVoiceEngine
+    return PiperEngine if engine == "piper" else KokoroEngine
 
 
 def get_tts_engine(config: VoiceConfig) -> BaseTTSEngine:

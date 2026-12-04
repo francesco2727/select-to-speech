@@ -26,6 +26,7 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
      - `kokoro-int8-multi-lang-v1_0` (INT8, `model.int8.onnx`)
    - Speaker names (`af_heart`, `if_sara`, etc.) map to integer IDs via `SPEAKER_TO_ID` / `ID_TO_SPEAKER` in `voice_manager.py` and language prefixes in `_KOKORO_LANG_PREFIXES`.
    - Language hints are passed to `sherpa_onnx.GenerationConfig(extra={"lang": _KOKORO_LANG_CODES[lang]})`.
+   - **Windows voices (`windows/sapi_engine.py`)**: third engine, `voice.engine: windows`, the default on Windows and only built there (`tts_engine_class()`). `WindowsVoiceEngine` renders with SAPI 5 through `comtypes` into a memory stream and yields float32 samples like the Sherpa engines, piece by piece (`split_text`) so that stop is prompt. All SAPI calls run on the single thread of `SapiBackend` (COM objects belong to their thread). It needs no configured voice: `installed_language_voices()` gives every installed language a voice, and `SelectToSpeechApp._language_voices()` is what language detection must use instead of reading `active_language_models()` directly. Tests inject a fake backend (`tests/test_windows_voices.py`).
 5. **Streaming Playback, Pitch Shift & Ducking (`audio_player.py` & `sound_feedback.py`)**:
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
    - Pitch shifting uses `pedalboard` (`Pedalboard([PitchShift(...)])`) when `pitch != 1.0`.

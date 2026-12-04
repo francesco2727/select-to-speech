@@ -319,7 +319,7 @@ def get_download_status():
 def get_engines():
     from select_to_speech.voice_manager import DEFAULT_PIPER_PRECISION, PIPER_PRECISIONS
 
-    return [
+    engines = [
         {"id": "kokoro", "name": "Kokoro"},
         {
             "id": "piper",
@@ -328,6 +328,10 @@ def get_engines():
             "default_precision": DEFAULT_PIPER_PRECISION,
         },
     ]
+    if sys.platform == "win32":
+        # Voices installed in Windows: nothing to download, so no model management
+        engines.insert(0, {"id": "windows", "name": "Windows", "downloadable": False})
+    return engines
 
 
 @app.get("/voices")
@@ -337,6 +341,27 @@ def get_voices(engine: str = "kokoro", precision: str | None = None):
     Shape: ``{lang: [{"id", "name", "quality", "precision", "size_bytes", "installed", "speakers"}]}``.
     Kokoro voices are speakers of one model, so their size/installed fields are null.
     """
+    if engine == "windows":
+        if sys.platform != "win32":
+            return {}
+        from select_to_speech.windows.sapi_engine import voices_by_language
+
+        return {
+            lang: [
+                {
+                    "id": v.id,
+                    "name": v.name,
+                    "quality": None,
+                    "precision": None,
+                    "size_bytes": None,
+                    "installed": True,
+                    "speakers": [],
+                }
+                for v in voices
+            ]
+            for lang, voices in voices_by_language().items()
+        }
+
     if engine == "piper":
         from select_to_speech.voice_manager import get_piper_languages, get_piper_voices
 
@@ -394,6 +419,12 @@ def get_model_installed(
         parse_voice_ref,
     )
 
+    if engine == "windows":
+        if sys.platform != "win32":
+            return {"installed": False}
+        from select_to_speech.windows.sapi_engine import installed_voices
+
+        return {"installed": bool(installed_voices())}
     if engine == "piper":
         key, _ = parse_voice_ref(model_id)
         return {"installed": is_piper_installed(key, _piper_precision(precision))}

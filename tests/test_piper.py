@@ -162,6 +162,7 @@ def test_download_piper_uses_variant_archive(home):
 
 def test_active_language_models_follows_engine():
     cfg = VoiceConfig(
+        engine="kokoro",
         language_models={"it": "if_sara"},
         piper_language_models={"it": "it_IT-paola-medium"},
     )
@@ -199,7 +200,7 @@ def _piper_config(**kwargs) -> VoiceConfig:
 def test_factory_picks_engine():
     from select_to_speech.tts_engine import KokoroEngine, PiperEngine, get_tts_engine
 
-    assert isinstance(get_tts_engine(VoiceConfig()), KokoroEngine)
+    assert isinstance(get_tts_engine(VoiceConfig(engine="kokoro")), KokoroEngine)
     assert isinstance(get_tts_engine(_piper_config()), PiperEngine)
 
 
