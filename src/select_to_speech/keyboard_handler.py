@@ -72,6 +72,28 @@ class KeyboardHandler:
         if extra_hotkeys:
             self.hotkeys.update(extra_hotkeys)
 
+    # Actions whose shortcut only makes sense while speech is being read
+    PLAYBACK_ACTIONS = ("pause", "stop")
+
+    def _playback_hotkeys(self) -> list[str]:
+        return [
+            hotkey
+            for hotkey, action in self._actions.items()
+            if action in self.PLAYBACK_ACTIONS
+        ]
+
+    def set_playback_active(self, active: bool) -> None:
+        """Tell the handler whether speech is being read.
+
+        On Windows a registered shortcut is taken away from every application, so
+        pause and stop are held only during a reading: the rest of the time Alt+S,
+        Alt+W and the like keep working in the application in front. Elsewhere the
+        shortcuts are only listened to, and nothing changes.
+        """
+        set_active = getattr(self.listener, "set_active", None)
+        if callable(set_active):
+            set_active(self._playback_hotkeys(), active)
+
     @property
     def hotkey_errors(self) -> dict[str, str]:
         """Shortcuts that could not be registered: action -> ``in_use``/``unsupported``/``error``.
@@ -118,7 +140,9 @@ class KeyboardHandler:
         if sys.platform == "win32":
             from .windows.hotkeys import WindowsHotkeyListener
 
-            self.listener = WindowsHotkeyListener(self.hotkeys)
+            self.listener = WindowsHotkeyListener(
+                self.hotkeys, inactive=self._playback_hotkeys()
+            )
             self.listener.start()
             logger.info(
                 f"Keyboard listener started with hotkeys: {list(self.hotkeys.keys())}"

@@ -343,10 +343,9 @@ def test_keyboard_defaults_are_unchanged_on_linux(monkeypatch):
     assert (keys.pause_key, keys.stop_key, keys.ocr_key) == ("w", "s", "r")
 
 
-def test_keyboard_defaults_avoid_reserved_shortcuts_on_windows(monkeypatch):
-    monkeypatch.setattr(sys, "platform", "win32")
-    keys = KeyboardConfig()
-    assert (keys.modifier_key, keys.trigger_key) == ("ctrl+alt", "a")
-    assert (keys.pause_key, keys.stop_key, keys.ocr_key) == ("w", "s", "r")
-    # A saved configuration is never rewritten
-    assert KeyboardConfig(modifier_key="alt", trigger_key="esc").trigger_key == "esc"
+def test_keyboard_defaults_are_the_same_on_every_platform(monkeypatch):
+    for platform in ("win32", "linux"):
+        monkeypatch.setattr(sys, "platform", platform)
+        keys = KeyboardConfig()
+        assert (keys.modifier_key, keys.trigger_key) == ("alt", "esc")
+        assert (keys.pause_key, keys.stop_key, keys.ocr_key) == ("w", "s", "r")

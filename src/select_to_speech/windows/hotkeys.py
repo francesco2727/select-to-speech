@@ -6,8 +6,9 @@ it (menu accelerators, typed characters) while the selection is being read.
 """
 
 import logging
+import queue
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,12 @@ MOD_NOREPEAT = 0x4000
 WM_QUIT = 0x0012
 WM_HOTKEY = 0x0312
 WM_USER = 0x0400
+WM_APP = 0x8000
 PM_NOREMOVE = 0x0000
+
+# Returned by the message wait when the listener has commands to run (hotkey ids
+# start at 1)
+WAKE = 0
 
 ERROR_HOTKEY_ALREADY_REGISTERED = 1409
 
@@ -171,7 +177,8 @@ class _Win32:
         self._user32.UnregisterHotKey(None, hotkey_id)
 
     def wait_hotkey(self) -> Optional[int]:
-        """Block until a hotkey fires (its id) or the thread is asked to quit (None)."""
+        """Block until a hotkey fires (its id), the listener is woken (``WAKE``) or
+        the thread is asked to quit (None)."""
         ctypes = self._ctypes
         while True:
             result = self._user32.GetMessageW(ctypes.byref(self._msg), None, 0, 0)
@@ -179,9 +186,14 @@ class _Win32:
                 return None
             if self._msg.message == WM_HOTKEY:
                 return int(self._msg.wParam)
+            if self._msg.message == WM_APP:
+                return WAKE
 
     def post_quit(self, thread_id: int) -> None:
         self._user32.PostThreadMessageW(thread_id, WM_QUIT, 0, 0)
+
+    def post_wake(self, thread_id: int) -> None:
+        self._user32.PostThreadMessageW(thread_id, WM_APP, 0, 0)
 
     def vk_for_char(self, char: str) -> Optional[int]:
         """Virtual key producing ``char`` on the current layout without modifiers."""
@@ -196,16 +208,30 @@ class WindowsHotkeyListener:
 
     Hotkeys belong to the thread that registered them, so registration, the message
     loop and unregistration all happen on one dedicated thread.
+
+    Hotkeys listed in ``inactive`` are not held at start: a registered hotkey is
+    taken away from every application, so one that only makes sense now and then
+    (pause, stop) is registered with ``set_active`` just while it is needed.
     """
 
-    def __init__(self, hotkeys: dict[str, Callable[[], None]], api: Any = None):
+    def __init__(
+        self,
+        hotkeys: dict[str, Callable[[], None]],
+        api: Any = None,
+        inactive: Iterable[str] = (),
+    ):
         self._hotkeys = dict(hotkeys)
+        self._inactive = set(inactive)
         self._api = api
         # hotkey string -> reason it could not be registered
         self.errors: dict[str, str] = {}
         self._thread: Optional[threading.Thread] = None
         self._thread_id: Optional[int] = None
         self._ready = threading.Event()
+        self._commands: queue.Queue[tuple[str, bool]] = queue.Queue()
+        # Touched only by the listener thread
+        self._ids = {hotkey: i for i, hotkey in enumerate(self._hotkeys, start=1)}
+        self._registered: dict[int, Callable[[], None]] = {}
 
     def start(self) -> None:
         if self._thread is not None:
@@ -215,49 +241,94 @@ class WindowsHotkeyListener:
         # Registration results are known once start() returns
         self._ready.wait(timeout=2.0)
 
+    def set_active(self, hotkeys: Iterable[str], active: bool) -> None:
+        """Register or release some of the hotkeys while the listener runs."""
+        for hotkey in hotkeys:
+            if hotkey in self._hotkeys:
+                self._commands.put((hotkey, active))
+        thread = self._thread
+        if (
+            thread is not None
+            and thread.is_alive()
+            and self._api is not None
+            and self._thread_id is not None
+        ):
+            self._api.post_wake(self._thread_id)
+
+    def _register(self, api: Any, hotkey: str) -> bool:
+        """Register one hotkey on the listener thread, recording why it failed."""
+        hotkey_id = self._ids[hotkey]
+        if hotkey_id in self._registered:
+            return True
+        try:
+            modifiers, vk = parse_hotkey(hotkey, api.vk_for_char)
+        except ValueError as e:
+            logger.error(f"Cannot register hotkey: {e}")
+            self.errors[hotkey] = REASON_UNSUPPORTED
+            return False
+        error = api.register(hotkey_id, modifiers | MOD_NOREPEAT, vk)
+        if error == 0:
+            self._registered[hotkey_id] = self._hotkeys[hotkey]
+            self.errors.pop(hotkey, None)
+            return True
+        if error == ERROR_HOTKEY_ALREADY_REGISTERED:
+            logger.error(
+                f"Hotkey {hotkey} is already used by Windows or another program"
+            )
+            self.errors[hotkey] = REASON_IN_USE
+        else:
+            logger.error(f"Cannot register hotkey {hotkey}: error {error}")
+            self.errors[hotkey] = REASON_ERROR
+        return False
+
+    def _unregister(self, api: Any, hotkey: str) -> None:
+        hotkey_id = self._ids[hotkey]
+        if self._registered.pop(hotkey_id, None) is not None:
+            api.unregister(hotkey_id)
+
+    def _run_commands(self, api: Any) -> None:
+        while True:
+            try:
+                hotkey, active = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            if active:
+                self._register(api, hotkey)
+            else:
+                self._unregister(api, hotkey)
+
     def _run(self) -> None:
-        registered: dict[int, Callable[[], None]] = {}
         api = self._api
         try:
             if api is None:
                 api = self._api = _Win32()
             api.ensure_queue()
             self._thread_id = api.thread_id()
-            for hotkey_id, (hotkey, callback) in enumerate(
-                self._hotkeys.items(), start=1
-            ):
-                try:
-                    modifiers, vk = parse_hotkey(hotkey, api.vk_for_char)
-                except ValueError as e:
-                    logger.error(f"Cannot register hotkey: {e}")
-                    self.errors[hotkey] = REASON_UNSUPPORTED
-                    continue
-                error = api.register(hotkey_id, modifiers | MOD_NOREPEAT, vk)
-                if error == 0:
-                    registered[hotkey_id] = callback
-                elif error == ERROR_HOTKEY_ALREADY_REGISTERED:
-                    logger.error(
-                        f"Hotkey {hotkey} is already used by Windows or another program"
-                    )
-                    self.errors[hotkey] = REASON_IN_USE
-                else:
-                    logger.error(f"Cannot register hotkey {hotkey}: error {error}")
-                    self.errors[hotkey] = REASON_ERROR
+            for hotkey in self._hotkeys:
+                if self._register(api, hotkey) and hotkey in self._inactive:
+                    # Taken only to learn at once whether it is available
+                    self._unregister(api, hotkey)
         except Exception as e:
             logger.error(f"Hotkey listener failed to start: {e}", exc_info=True)
             for hotkey in self._hotkeys:
                 self.errors.setdefault(hotkey, REASON_ERROR)
+            api = None
         finally:
             self._ready.set()
 
         if api is None:
             return
         try:
-            while registered:
+            # Commands queued before the thread was ready
+            self._run_commands(api)
+            while True:
                 hotkey_id = api.wait_hotkey()
                 if hotkey_id is None:
                     break
-                callback = registered.get(hotkey_id)
+                if hotkey_id == WAKE:
+                    self._run_commands(api)
+                    continue
+                callback = self._registered.get(hotkey_id)
                 if callback is None:
                     continue
                 try:
@@ -265,8 +336,9 @@ class WindowsHotkeyListener:
                 except Exception:
                     logger.exception("Hotkey callback failed")
         finally:
-            for hotkey_id in registered:
+            for hotkey_id in list(self._registered):
                 api.unregister(hotkey_id)
+            self._registered.clear()
 
     def stop(self) -> None:
         thread = self._thread

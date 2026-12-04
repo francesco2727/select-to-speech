@@ -80,20 +80,14 @@ class VoiceConfig(BaseModel):
 
 
 class KeyboardConfig(BaseModel):
-    """Keyboard shortcut configuration.
-
-    Windows has its own defaults (Ctrl+Alt+A/W/S/R): there Alt+Esc is a system
-    shortcut (it sends the active window to the back) and Alt+letter shortcuts are
-    the applications' menu accelerators, which a global shortcut would take away.
-    """
+    """Keyboard shortcut configuration"""
 
     modifier_key: str = Field(
-        default_factory=_platform_default("alt", "ctrl+alt"),
+        "alt",
         description="Modifier key(s): 'alt', 'ctrl', 'shift', 'super', or two joined by '+'",
     )
     trigger_key: str = Field(
-        default_factory=_platform_default("esc", "a"),
-        description="Trigger key when combined with modifier",
+        "esc", description="Trigger key when combined with modifier"
     )
     pause_key: str = Field(
         "w", description="Pause/Resume toggle key when combined with modifier"
