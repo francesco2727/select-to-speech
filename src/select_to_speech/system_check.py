@@ -3,7 +3,6 @@
 import logging
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -441,7 +440,9 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     tess_pkg = _WINGET_TESSERACT if is_windows else "tesseract"
     # On Windows the language data comes with the Tesseract installer itself
     tess_lang_pkgs = "" if is_windows else "tesseract-data-ita tesseract-data-eng"
-    has_tess = shutil.which("tesseract") is not None
+    from .ocr_engine import find_tesseract, run_tesseract
+
+    has_tess = find_tesseract() is not None
     if has_tess:
         logger.info(f"  ✓ tesseract ({msg['package_label']} {tess_pkg})")
         logger.info(f"    └─ {msg['purpose_label']} {desc_tess}")
@@ -456,12 +457,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     desc_langs = msg["desc_langs"]
     if has_tess:
         try:
-            res = subprocess.run(
-                ["tesseract", "--list-langs"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
+            res = run_tesseract(["--list-langs"], timeout=3)
             if res.returncode == 0:
                 lines = [
                     line.strip() for line in res.stdout.splitlines() if line.strip()

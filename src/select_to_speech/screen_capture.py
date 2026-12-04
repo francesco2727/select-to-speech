@@ -1,8 +1,9 @@
-"""Wayland native screen capture helper using slurp+grim (with KDE Spectacle fallback)"""
+"""Screen region capture: slurp+grim or KDE Spectacle on Wayland, the system overlay on Windows"""
 
 import logging
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -41,6 +42,15 @@ class ScreenCapture:
                 pass
 
         out_file.parent.mkdir(parents=True, exist_ok=True)
+
+        if sys.platform == "win32":
+            from .windows.capture import WindowsScreenCapture
+
+            return (
+                WindowsScreenCapture().capture_region(out_file)
+                and out_file.exists()
+                and out_file.stat().st_size > 0
+            )
 
         # 1. Prioritize KDE Spectacle (with -k for immediate capture on click-and-release)
         if cls.is_spectacle_available():

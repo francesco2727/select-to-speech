@@ -58,4 +58,5 @@ The daemon runs on Windows 10/11. Linux behaviour must not change: `selection_li
   - Consoles (`CONSOLE_WINDOW_CLASSES`) get Ctrl+Insert: Ctrl+C with nothing selected would interrupt the running program.
   - Do not inject any other key before the copy: a key press clears the selection in Windows Terminal. The do-nothing key that keeps Alt from opening a menu is sent only when Alt/Win is held without Ctrl and no console is in front (`Keyboard._needs_menu_mask`).
   - Known limit: terminal programs that capture the mouse (vim, tmux, Claude Code) draw their own selection, so the terminal has nothing to copy; Shift+drag selects through the terminal.
-- **Not there yet**: OCR and screen capture, the Flutter runner, Nuitka build and installer.
+- **OCR**: `ScreenCapture.capture_region()` delegates to `windows/capture.py`, which opens the system snipping overlay (`ms-screenclip:`), waits for the image on the clipboard and restores the clipboard. A capture is cancelled when the overlay closes and the clipboard does not change. Always run Tesseract through `ocr_engine.run_tesseract()` / `find_tesseract()`: on Windows it is usually not on `PATH`, its output must be decoded as UTF-8, and it must not open a console window.
+- **Not there yet**: the Flutter runner, Nuitka build and installer.
