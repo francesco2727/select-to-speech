@@ -2,10 +2,6 @@ import pytest
 from unittest.mock import MagicMock, patch
 import threading
 
-import sys
-
-sys.path.insert(0, "/home/francescov/develop/select-to-speach/src")
-
 from select_to_speech.main import SelectToSpeechApp
 from select_to_speech.config import AppConfig, VoiceConfig, AudioConfig, KeyboardConfig
 
@@ -19,7 +15,7 @@ def mock_app():
     )
 
     with (
-        patch("select_to_speech.main.WaylandSelectionListener"),
+        patch("select_to_speech.main.create_selection_listener"),
         patch("select_to_speech.main.KeyboardHandler"),
         patch("select_to_speech.main.get_tts_engine"),
         patch("select_to_speech.main.AudioPlayer"),
@@ -173,7 +169,7 @@ def test_init_does_not_override_signal_handlers():
             keyboard=KeyboardConfig(),
         )
         with (
-            patch("select_to_speech.main.WaylandSelectionListener"),
+            patch("select_to_speech.main.create_selection_listener"),
             patch("select_to_speech.main.KeyboardHandler"),
             patch("select_to_speech.main.get_tts_engine"),
             patch("select_to_speech.main.AudioPlayer"),

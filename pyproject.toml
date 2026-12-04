@@ -17,8 +17,8 @@ classifiers = [
     "Programming Language :: Python :: 3",
 ]
 dependencies = [
-    "pynput>=1.7.6",
-    "python-xlib>=0.33",
+    "pynput>=1.7.6; sys_platform == 'linux'",
+    "python-xlib>=0.33; sys_platform == 'linux'",
     "pyaudio>=0.2.13",
     "pydantic>=2.0",
     "pyyaml>=6.0",
@@ -28,7 +28,9 @@ dependencies = [
     "fastapi>=0.136.3",
     "uvicorn>=0.49.0",
     "emoji>=2.12.0",
-    "pulsectl>=24.4.0",
+    "pulsectl>=24.4.0; sys_platform == 'linux'",
+    "pycaw>=20240210; sys_platform == 'win32'",
+    "pillow>=10.0; sys_platform == 'win32'",
     "sherpa-onnx>=1.13.0,<2.0.0",
     "sherpa-onnx-core>=1.13.8,<2.0.0",
 ]

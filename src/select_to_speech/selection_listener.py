@@ -4,6 +4,7 @@ import concurrent.futures
 import logging
 import select as _select
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Optional
@@ -475,3 +476,34 @@ class WaylandSelectionListener:
             self.stop()
         except Exception:
             pass
+
+
+class UnsupportedSelectionListener:
+    """Stand-in on platforms without a selection backend: no text is ever returned."""
+
+    def __init__(self):
+        self.last_selection = ""
+        self.is_running = False
+
+    def get_primary_selection(self) -> Optional[str]:
+        return None
+
+    def start(self) -> None:
+        self.is_running = True
+        logger.warning(
+            "Reading the selected text is not supported on this platform yet"
+        )
+
+    def stop(self) -> None:
+        self.is_running = False
+
+
+def create_selection_listener() -> Any:
+    """Return the selection listener for the current platform."""
+    if sys.platform.startswith("linux"):
+        return WaylandSelectionListener()
+    if sys.platform == "win32":
+        from .windows.selection import WindowsSelectionListener
+
+        return WindowsSelectionListener()
+    return UnsupportedSelectionListener()

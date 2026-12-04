@@ -1,3 +1,6 @@
+import logging
+import sys
+
 import pytest
 from unittest.mock import patch, MagicMock
 from select_to_speech.system_check import (
@@ -35,6 +38,7 @@ def test_check_system_dependencies_missing_ocr_warns():
         assert check_system_dependencies() is True
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="wl-paste is a Linux requirement")
 def test_check_system_dependencies_missing_required_fails():
     """Test when required wl-paste is missing (should return False)"""
 
@@ -170,3 +174,62 @@ def test_find_legacy_install(tmp_path):
     assert tmp_path / ".local/share/select-to-speech/bin" in found
     assert tmp_path / ".cache/select-to-speech/v0.5.0" in found
     assert tmp_path / ".local/share/select-to-speech/voices" not in found
+
+
+def test_windows_check_needs_no_linux_tools(monkeypatch, tmp_path, caplog):
+    """wl-paste, libpulse and the Wayland capture tools are not asked for on Windows."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    caplog.set_level(logging.INFO)
+
+    with (
+        patch("select_to_speech.system_check.shutil.which", return_value=None),
+        patch("select_to_speech.system_check._check_portaudio", return_value=True),
+        patch("select_to_speech.system_check.find_legacy_install") as legacy,
+    ):
+        assert check_system_dependencies(lang="en") is True
+
+    out = caplog.text
+    legacy.assert_not_called()
+    for linux_only in ("wl-paste", "libpulse", "spectacle", "pacman", "ARCH LINUX"):
+        assert linux_only not in out
+    assert "INSTALLATION INSTRUCTIONS (WINDOWS)" in out
+    assert "winget install -e --id UB-Mannheim.TesseractOCR" in out
+
+
+@pytest.mark.parametrize("lang", ["en", "it", "fr", "es"])
+def test_windows_check_is_translated(monkeypatch, tmp_path, lang):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    with (
+        patch("select_to_speech.system_check.shutil.which", return_value=None),
+        patch("select_to_speech.system_check._check_portaudio", return_value=True),
+    ):
+        assert check_system_dependencies(lang=lang) is True
+
+
+def test_linux_install_hints_are_unchanged(monkeypatch, caplog):
+    monkeypatch.setattr(sys, "platform", "linux")
+    caplog.set_level(logging.INFO)
+    with patch("select_to_speech.system_check.shutil.which", return_value=None):
+        assert check_system_dependencies(lang="en") is False
+
+    out = caplog.text
+    assert "INSTALLATION INSTRUCTIONS (ARCH LINUX)" in out
+    assert "sudo pacman -S wl-clipboard" in out
+    assert (
+        "tesseract language packs (packages: tesseract-data-ita tesseract-data-eng) "
+        "[MISSING - OPTIONAL]"
+    ) in out
+    assert "grim" in out and "winget" not in out
+
+
+def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
+    from select_to_speech.system_check import get_hardware_info
+
+    fake_winreg = MagicMock()
+    fake_winreg.QueryValueEx.return_value = ("  Fake CPU 9000  ", 1)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+
+    assert get_hardware_info()["cpu_model"] == "Fake CPU 9000"

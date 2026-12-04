@@ -1,6 +1,7 @@
-"""Keyboard shortcut handler using pynput GlobalHotKeys"""
+"""Keyboard shortcut handler: pynput GlobalHotKeys on Linux, RegisterHotKey on Windows"""
 
 import logging
+import sys
 from typing import Any, Callable, Optional
 
 try:
@@ -44,26 +45,47 @@ class KeyboardHandler:
             extra_hotkeys: Additional pre-formatted hotkey->callback mappings
         """
         self.listener: Any = None
+        # hotkey -> name of the action it triggers ("play", "pause", "stop", "ocr")
+        self._actions: dict[str, str] = {}
 
         play_hotkey = self.format_hotkey(modifier, trigger_key)
         self.hotkeys = {
             play_hotkey: on_play,
         }
+        self._actions[play_hotkey] = "play"
 
         if on_pause:
             pause_hotkey = self.format_hotkey(modifier, pause_key)
             self.hotkeys[pause_hotkey] = on_pause
+            self._actions[pause_hotkey] = "pause"
 
         if on_stop:
             stop_hotkey = self.format_hotkey(modifier, stop_key)
             self.hotkeys[stop_hotkey] = on_stop
+            self._actions[stop_hotkey] = "stop"
 
         if on_ocr:
             ocr_hotkey = self.format_hotkey(modifier, ocr_key)
             self.hotkeys[ocr_hotkey] = on_ocr
+            self._actions[ocr_hotkey] = "ocr"
 
         if extra_hotkeys:
             self.hotkeys.update(extra_hotkeys)
+
+    @property
+    def hotkey_errors(self) -> dict[str, str]:
+        """Shortcuts that could not be registered: action -> ``in_use``/``unsupported``/``error``.
+
+        Only Windows reports them: there a shortcut held by the system or by another
+        program cannot be taken.
+        """
+        errors = getattr(self.listener, "errors", None)
+        if not isinstance(errors, dict):
+            return {}
+        return {
+            self._actions.get(hotkey, hotkey): reason
+            for hotkey, reason in errors.items()
+        }
 
     @staticmethod
     def format_hotkey(modifier: str, key: str) -> str:
@@ -91,6 +113,16 @@ class KeyboardHandler:
         """Start listening for keyboard shortcuts"""
         if self.listener is not None:
             logger.warning("Keyboard listener already running")
+            return
+
+        if sys.platform == "win32":
+            from .windows.hotkeys import WindowsHotkeyListener
+
+            self.listener = WindowsHotkeyListener(self.hotkeys)
+            self.listener.start()
+            logger.info(
+                f"Keyboard listener started with hotkeys: {list(self.hotkeys.keys())}"
+            )
             return
 
         if keyboard is None:

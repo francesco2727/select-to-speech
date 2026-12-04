@@ -8,18 +8,27 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from select_to_speech import voice_manager as vm
-from select_to_speech.config import AppConfig, VoiceConfig, _migrate_config_dict
+from select_to_speech.config import (
+    AppConfig,
+    VoiceConfig,
+    _migrate_config_dict,
+    get_data_dir,
+)
 
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """Isolate ~/.local/share/select-to-speech in a temporary HOME."""
+    """Isolate the app's data directory in a temporary home."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    # Windows: Path.home() reads USERPROFILE, and the data lives in LOCALAPPDATA
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
     return tmp_path
 
 
 def _voices_dir(home: Path) -> Path:
-    d = home / ".local" / "share" / "select-to-speech" / "voices"
+    d = get_data_dir() / "voices"
+    assert home in d.parents
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -327,7 +336,7 @@ def app():
     from select_to_speech.main import SelectToSpeechApp
 
     with (
-        patch("select_to_speech.main.WaylandSelectionListener"),
+        patch("select_to_speech.main.create_selection_listener"),
         patch("select_to_speech.main.KeyboardHandler"),
         patch("select_to_speech.main.get_tts_engine"),
         patch("select_to_speech.main.AudioPlayer"),

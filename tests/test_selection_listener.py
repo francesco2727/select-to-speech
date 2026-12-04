@@ -3,9 +3,12 @@ import time
 from unittest.mock import MagicMock, patch
 
 
+from select_to_speech import selection_listener as selection_listener_module
 from select_to_speech.selection_listener import (
     _SOURCE_PRIORITY,
+    UnsupportedSelectionListener,
     WaylandSelectionListener,
+    create_selection_listener,
 )
 
 
@@ -244,4 +247,25 @@ def test_start_baselines_existing_selections(mock_run, mock_x11):
 def test_stop_without_start_is_safe():
     listener = _make_listener()
     listener.stop()  # must not raise
+    assert listener.is_running is False
+
+
+def test_factory_returns_wayland_listener_on_linux(monkeypatch):
+    monkeypatch.setattr(selection_listener_module.sys, "platform", "linux")
+    listener = create_selection_listener()
+    try:
+        assert isinstance(listener, WaylandSelectionListener)
+    finally:
+        listener.stop()
+
+
+def test_factory_returns_inert_listener_on_unsupported_platforms(monkeypatch):
+    monkeypatch.setattr(selection_listener_module.sys, "platform", "darwin")
+    listener = create_selection_listener()
+
+    assert isinstance(listener, UnsupportedSelectionListener)
+    listener.start()
+    assert listener.get_primary_selection() is None
+    assert listener.last_selection == ""
+    listener.stop()
     assert listener.is_running is False

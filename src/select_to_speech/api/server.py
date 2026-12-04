@@ -1,20 +1,91 @@
 import contextlib
+import json
 import logging
 import os
+import secrets
 import signal
 import socket
+import sys
 import threading
+import time
+from pathlib import Path
+from typing import NamedTuple, Optional
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import uvicorn
 
 from select_to_speech.main import SelectToSpeechApp
-from select_to_speech.config import load_config, save_config, AppConfig
+from select_to_speech.config import (
+    load_config,
+    save_config,
+    get_state_dir,
+    AppConfig,
+)
 
 logger = logging.getLogger(__name__)
 
 # Global app instance
 sts_app: SelectToSpeechApp = None
+
+# Running uvicorn server, so that POST /shutdown can stop it
+_server: Optional[uvicorn.Server] = None
+
+# --- Loopback TCP transport (Windows) ------------------------------------------
+# Linux serves HTTP over a Unix domain socket, which only the user can open.
+# Windows has no usable equivalent in asyncio or in Dart, so the daemon listens on
+# 127.0.0.1 instead. A TCP port can be reached by any local process and by web
+# pages in a browser, so every request must carry a random per-run token and the
+# exact Host header; both are published to the GUI in a per-user file.
+IPC_SOCKET_NAME = "ipc.sock"
+IPC_INFO_NAME = "ipc.json"
+TCP_HOST = "127.0.0.1"
+TOKEN_HEADER = "X-STS-Token"
+
+
+class _TcpAuth(NamedTuple):
+    token: str
+    hosts: frozenset[str]
+
+
+# None while serving over the Unix socket: requests are then not checked
+_tcp_auth: Optional[_TcpAuth] = None
+
+
+class _TcpAuthMiddleware:
+    """Reject requests without the per-run token or with a foreign Host header."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        auth = _tcp_auth
+        if auth is None or scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers") or [])
+        host = headers.get(b"host", b"").decode("latin-1").lower()
+        token = headers.get(TOKEN_HEADER.lower().encode(), b"")
+        if host in auth.hosts and secrets.compare_digest(token, auth.token.encode()):
+            await self.app(scope, receive, send)
+            return
+
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        body = b'{"detail":"Forbidden"}'
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 403,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
 
 
 @contextlib.asynccontextmanager
@@ -34,6 +105,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(_TcpAuthMiddleware)
 
 
 class SpeakRequest(BaseModel):
@@ -45,7 +117,22 @@ def get_status():
     return {
         "status": "ok",
         "playing": sts_app.audio_player.is_playing if sts_app else False,
+        # Shortcuts the system refused (Windows): {"play": "in_use", ...}
+        "hotkey_errors": sts_app.keyboard_handler.hotkey_errors if sts_app else {},
     }
+
+
+@app.post("/shutdown")
+def shutdown():
+    """Stop the daemon cleanly (listeners, playback and ducked volumes are released).
+
+    The GUI uses it on Windows, where killing the process gives no chance to clean up.
+    """
+    if _server is None:
+        raise HTTPException(status_code=503, detail="Server not running")
+    logger.info("Shutdown requested through the API")
+    _server.should_exit = True
+    return {"status": "shutting_down"}
 
 
 @app.post("/speak")
@@ -197,6 +284,11 @@ def start_download(
         precision = resolve_piper_precision(model_id, _piper_precision(precision))
     else:
         precision = None
+
+    # A forced download replaces the files on disk: unload them first, since Windows
+    # cannot delete model files that are still mapped by a loaded model
+    if force and sts_app:
+        sts_app.tts_engine.release_model(engine, model_id, precision)
 
     download_engine, download_model_id, download_precision = engine, model_id, precision
     # Set before the thread starts so an immediate /download_status poll sees it
@@ -353,17 +445,19 @@ def delete_installed_model(engine: str, model_id: str, precision: str | None = N
         model_id,
     ):
         raise HTTPException(status_code=409, detail="This model is being downloaded")
+    if engine not in ("kokoro", "piper"):
+        raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
     if engine == "piper":
         precision = _piper_precision(precision)
-        deleted = delete_piper(model_id, precision)
-    elif engine == "kokoro":
-        deleted = delete_kokoro(model_id)
-    else:
-        raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Model not installed")
+    # Unload first: Windows refuses to delete model files that are still mapped
     if sts_app:
         sts_app.tts_engine.release_model(engine, model_id, precision)
+    if engine == "piper":
+        deleted = delete_piper(model_id, precision)
+    else:
+        deleted = delete_kokoro(model_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Model not installed")
     return {"status": "deleted"}
 
 
@@ -443,22 +537,100 @@ def is_server_running(socket_path: str) -> bool:
         sock.close()
 
 
-def run_server() -> int:
-    socket_path = os.path.expanduser("~/.local/state/select-to-speech/ipc.sock")
-    os.makedirs(os.path.dirname(socket_path), exist_ok=True)
+def read_ipc_info(info_path: Path) -> Optional[dict]:
+    """Return the published TCP connection details, or None if absent or malformed."""
+    try:
+        with open(info_path, encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (
+        isinstance(info, dict)
+        and isinstance(info.get("port"), int)
+        and isinstance(info.get("token"), str)
+    ):
+        return info
+    return None
 
-    if is_server_running(socket_path):
-        logger.info(
-            "Select-to-Speech backend server is already running. Exiting cleanly."
+
+def _write_ipc_info(info_path: Path, info: dict) -> None:
+    """Publish the connection details atomically, so the GUI never reads a partial file."""
+    tmp_path = info_path.with_name(info_path.name + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(info, f)
+    # Windows refuses to replace a file that another process has open (the GUI
+    # reading it, an antivirus scanning it): that lasts moments, so try again
+    for attempt in range(20):
+        try:
+            os.replace(tmp_path, info_path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
+def is_tcp_server_running(info_path: Path) -> bool:
+    """Check if the instance that published ``info_path`` is still answering."""
+    info = read_ipc_info(info_path)
+    if info is None:
+        return False
+    host = info.get("host") or TCP_HOST
+    port = info["port"]
+    try:
+        sock = socket.create_connection((host, port), timeout=1.0)
+    except OSError:
+        return False
+    try:
+        sock.settimeout(1.0)
+        sock.sendall(
+            (
+                f"GET /status HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                f"{TOKEN_HEADER}: {info['token']}\r\nConnection: close\r\n\r\n"
+            ).encode("latin-1")
         )
-        return 0
+        # Another program may have taken the port since: only our 200 counts
+        return sock.recv(1024).startswith(b"HTTP/1.1 200")
+    except (OSError, UnicodeError):
+        return False
+    finally:
+        sock.close()
 
-    with contextlib.suppress(OSError):
-        os.remove(socket_path)
 
-    logger.info(f"Starting API server on UDS: {socket_path}")
-    config = uvicorn.Config(app, uds=socket_path)
-    server = uvicorn.Server(config)
+# Kept referenced for the life of the process: closing the handle releases the mutex
+_instance_mutex = None
+
+
+def _another_instance_holds_mutex() -> bool:
+    """Take the per-session daemon mutex on Windows; True if another daemon has it.
+
+    The status probe alone leaves a window in which two daemons started together
+    both see nobody answering and both register the hotkeys.
+    """
+    global _instance_mutex
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_wchar_p,
+        ]
+        handle = kernel32.CreateMutexW(None, False, "Local\\select-to-speech-daemon")
+        if not handle:
+            return False
+        _instance_mutex = handle
+        return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    except (AttributeError, OSError) as e:
+        logger.debug(f"Could not create the single-instance mutex: {e}")
+        return False
+
+
+def _serve(server: uvicorn.Server, sockets: Optional[list[socket.socket]] = None):
+    """Run the server until it is asked to exit (signal or POST /shutdown)."""
+    global _server
 
     original_sigterm = signal.getsignal(signal.SIGTERM)
 
@@ -473,5 +645,79 @@ def run_server() -> int:
 
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
-    server.run()
+    _server = server
+    try:
+        server.run(sockets=sockets)
+    finally:
+        _server = None
+
+
+def _run_uds_server() -> int:
+    socket_path = str(get_state_dir() / IPC_SOCKET_NAME)
+
+    if is_server_running(socket_path):
+        logger.info(
+            "Select-to-Speech backend server is already running. Exiting cleanly."
+        )
+        return 0
+
+    with contextlib.suppress(OSError):
+        os.remove(socket_path)
+
+    logger.info(f"Starting API server on UDS: {socket_path}")
+    _serve(uvicorn.Server(uvicorn.Config(app, uds=socket_path)))
     return 0
+
+
+def _run_tcp_server() -> int:
+    global _tcp_auth
+
+    info_path = get_state_dir() / IPC_INFO_NAME
+    if is_tcp_server_running(info_path) or _another_instance_holds_mutex():
+        logger.info(
+            "Select-to-Speech backend server is already running. Exiting cleanly."
+        )
+        return 0
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Windows otherwise lets another process bind the same port over ours
+        exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if exclusive is not None:
+            sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        sock.bind((TCP_HOST, 0))
+        # Listen before publishing the port: early GUI requests wait in the backlog
+        sock.listen()
+        port = sock.getsockname()[1]
+
+        token = secrets.token_urlsafe(32)
+        _tcp_auth = _TcpAuth(
+            token, frozenset({f"{TCP_HOST}:{port}", f"localhost:{port}"})
+        )
+        _write_ipc_info(
+            info_path,
+            {"host": TCP_HOST, "port": port, "token": token, "pid": os.getpid()},
+        )
+
+        logger.info(f"Starting API server on {TCP_HOST}:{port}")
+        try:
+            _serve(
+                uvicorn.Server(uvicorn.Config(app, host=TCP_HOST, port=port)),
+                sockets=[sock],
+            )
+        finally:
+            # Leave the file alone if a newer instance has already replaced it
+            info = read_ipc_info(info_path)
+            if info is not None and info.get("token") == token:
+                with contextlib.suppress(OSError):
+                    os.remove(info_path)
+    finally:
+        _tcp_auth = None
+        sock.close()
+    return 0
+
+
+def run_server() -> int:
+    if sys.platform == "win32":
+        return _run_tcp_server()
+    return _run_uds_server()

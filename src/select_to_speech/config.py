@@ -1,5 +1,7 @@
 """Configuration management for select-to-speech"""
 
+import os
+import sys
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -65,12 +67,26 @@ class VoiceConfig(BaseModel):
         )
 
 
-class KeyboardConfig(BaseModel):
-    """Keyboard shortcut configuration"""
+def _platform_default(linux: str, windows: str):
+    """Default factory for a setting whose default differs on Windows."""
+    return lambda: windows if sys.platform == "win32" else linux
 
-    modifier_key: str = Field("alt", description="Modifier key: 'alt', 'ctrl', 'shift'")
+
+class KeyboardConfig(BaseModel):
+    """Keyboard shortcut configuration.
+
+    Windows has its own defaults (Ctrl+Alt+A/W/S/R): there Alt+Esc is a system
+    shortcut (it sends the active window to the back) and Alt+letter shortcuts are
+    the applications' menu accelerators, which a global shortcut would take away.
+    """
+
+    modifier_key: str = Field(
+        default_factory=_platform_default("alt", "ctrl+alt"),
+        description="Modifier key(s): 'alt', 'ctrl', 'shift', 'super', or two joined by '+'",
+    )
     trigger_key: str = Field(
-        "esc", description="Trigger key when combined with modifier"
+        default_factory=_platform_default("esc", "a"),
+        description="Trigger key when combined with modifier",
     )
     pause_key: str = Field(
         "w", description="Pause/Resume toggle key when combined with modifier"
@@ -115,18 +131,44 @@ class AppConfig(BaseModel):
     )
 
 
+APP_DIR_NAME = "select-to-speech"
+
+
+def _windows_root() -> Path:
+    """Per-user root of every app directory on Windows (``%LOCALAPPDATA%\\select-to-speech``)."""
+    base = os.environ.get("LOCALAPPDATA")
+    root = Path(base) if base else Path.home() / "AppData" / "Local"
+    return root / APP_DIR_NAME
+
+
+def _app_dir(windows_name: str, *linux_parts: str) -> Path:
+    """Create and return an app directory: XDG-style on Linux, under one root on Windows."""
+    if sys.platform == "win32":
+        path = _windows_root() / windows_name
+    else:
+        path = Path.home().joinpath(*linux_parts, APP_DIR_NAME)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def get_config_dir() -> Path:
     """Get configuration directory path"""
-    config_dir = Path.home() / ".config" / "select-to-speech"
-    config_dir.mkdir(parents=True, exist_ok=True)
-    return config_dir
+    return _app_dir("config", ".config")
 
 
 def get_data_dir() -> Path:
     """Get data/cache directory path"""
-    data_dir = Path.home() / ".local" / "share" / "select-to-speech"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    return data_dir
+    return _app_dir("data", ".local", "share")
+
+
+def get_state_dir() -> Path:
+    """Get runtime state directory path (IPC socket or connection file)"""
+    return _app_dir("state", ".local", "state")
+
+
+def get_log_dir() -> Path:
+    """Get log directory path (``app.log`` lives next to the runtime state)"""
+    return get_state_dir()
 
 
 def _migrate_config_dict(config_dict: dict) -> dict:
@@ -151,7 +193,7 @@ def load_config(config_path: Optional[Path] = None) -> AppConfig:
         config_path = get_config_dir() / "config.yaml"
 
     if config_path.exists():
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             config_dict = yaml.safe_load(f) or {}
         config_dict = _migrate_config_dict(config_dict)
         return AppConfig(**config_dict)
@@ -166,5 +208,5 @@ def save_config(config: AppConfig, config_path: Optional[Path] = None) -> None:
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(config_path, "w") as f:
+    with open(config_path, "w", encoding="utf-8") as f:
         yaml.dump(config.model_dump(), f, default_flow_style=False)
