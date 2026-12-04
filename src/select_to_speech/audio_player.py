@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import queue
+import sys
 import threading
 import time
 from typing import Optional
@@ -39,11 +40,30 @@ class AudioDucker:
         self.enabled = True
         self._original_volumes: dict[int, list[float]] = {}
         self._pulse = None
+        # Windows backend (audio sessions); None on Linux, where PulseAudio is used
+        self._windows = self._make_windows_backend()
         self._queue: queue.Queue = queue.Queue()
         self._worker_thread = threading.Thread(
             target=self._worker_loop, daemon=True, name="AudioDucker-Worker"
         )
         self._worker_thread.start()
+
+    @staticmethod
+    def _make_windows_backend():
+        if sys.platform != "win32":
+            return None
+        try:
+            from .windows.ducking import WindowsDucker
+
+            return WindowsDucker()
+        except (ImportError, OSError) as e:
+            logger.warning(f"Audio ducking is not available: {e}")
+            return None
+
+    @property
+    def available(self) -> bool:
+        """Whether a ducking backend exists on this system."""
+        return self._windows is not None or bool(pulsectl)
 
     def _get_pulse(self):
         """Return a persistent Pulse connection for the worker thread, reconnecting if needed."""
@@ -91,6 +111,10 @@ class AudioDucker:
         )
 
     def _do_duck(self) -> None:
+        if self._windows is not None:
+            if self.enabled:
+                self._windows.duck(self.duck_volume)
+            return
         if not self.enabled or not pulsectl:
             return
 
@@ -116,6 +140,10 @@ class AudioDucker:
             self._reset_pulse()
 
     def _do_unduck(self) -> None:
+        if self._windows is not None:
+            # Even if ducking was switched off meanwhile: what was lowered comes back
+            self._windows.unduck()
+            return
         if not self.enabled or not pulsectl:
             self._original_volumes.clear()
             return
@@ -139,6 +167,9 @@ class AudioDucker:
             self._original_volumes.clear()
 
     def _do_ensure_own_volume_max(self) -> None:
+        if self._windows is not None:
+            self._windows.ensure_own_volume_max()
+            return
         if not pulsectl:
             return
         try:
@@ -155,21 +186,41 @@ class AudioDucker:
 
     def start_ducking(self) -> None:
         """Enqueue ducking request."""
-        if not self.enabled or not pulsectl:
+        if not self.enabled or not self.available:
             return
         self._queue.put("start")
 
     def stop_ducking(self) -> None:
         """Enqueue volume restoration request."""
-        if not self.enabled or not pulsectl:
+        if not self.available:
+            return
+        # On Windows the restoration runs even if ducking was switched off while
+        # speech was playing: a lowered application must not stay lowered
+        if not self.enabled and self._windows is None:
             return
         self._queue.put("stop")
 
     def ensure_own_volume_max(self) -> None:
         """Enqueue stream volume maximization request."""
-        if not pulsectl:
+        if not self.available:
             return
         self._queue.put("ensure_max")
+
+    def restore_now(self, timeout: float = 2.0) -> bool:
+        """Restore the ducked volumes and wait for it, before the process exits.
+
+        The worker is a daemon thread: without waiting, a restoration still in its
+        queue is lost at exit and the other applications stay quiet.
+        """
+        if not self.available:
+            return True
+        self._queue.put("stop")
+        deadline = time.monotonic() + timeout
+        while self._queue.unfinished_tasks:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
+        return True
 
 
 class AudioPlayer:

@@ -30,6 +30,7 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
    - Pitch shifting uses `pedalboard` (`Pedalboard([PitchShift(...)])`) when `pitch != 1.0`.
    - `AudioDucker` lowers background application sink-inputs via `pulsectl` on a dedicated daemon worker thread (`AudioDucker-Worker`) to avoid PulseAudio/PipeWire connection leaks, skipping its own process via `_is_own_sink_input()`.
+   - On Windows `AudioDucker` delegates to `windows/ducking.py` (`WindowsDucker`, per-application audio sessions via `pycaw`) on the same worker thread, which is the only thread allowed to touch those COM objects. It ducks only sessions that are active, identifies its own by process id, and never uninitializes COM per action. `AudioDucker.restore_now()` waits for the restoration at shutdown.
 
 ## 2. Conventions & Safeguards
 
