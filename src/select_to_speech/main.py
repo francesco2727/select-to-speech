@@ -650,6 +650,7 @@ class SelectToSpeechApp:
             self.selection_listener.stop()
             self.audio_player.stop()
             self.tts_engine.stop()
+            self.audio_player.ducker.restore_now()
         except Exception as e:
             logger.error(f"Error during shutdown: {e}")
 
