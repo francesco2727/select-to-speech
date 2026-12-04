@@ -1,8 +1,10 @@
 """OCR Engine using Tesseract CLI"""
 
 import logging
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +31,61 @@ def ocr_missing_message(language: str) -> str:
     return OCR_MISSING_MESSAGES.get(language, OCR_MISSING_MESSAGES["en"])
 
 
+def _windows_tesseract_candidates() -> list[Path]:
+    """Where Tesseract is installed on Windows when it is not on PATH.
+
+    The usual installer (UB Mannheim, also what winget installs) does not add itself
+    to PATH.
+    """
+    candidates: list[Path] = []
+    env = os.environ
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        if env.get(var):
+            candidates.append(Path(env[var]) / "Tesseract-OCR" / "tesseract.exe")
+    if env.get("LOCALAPPDATA"):
+        local = Path(env["LOCALAPPDATA"])
+        candidates.append(local / "Programs" / "Tesseract-OCR" / "tesseract.exe")
+        candidates.append(local / "Tesseract-OCR" / "tesseract.exe")
+    if env.get("ProgramData"):
+        candidates.append(
+            Path(env["ProgramData"]) / "chocolatey" / "bin" / "tesseract.exe"
+        )
+    if env.get("USERPROFILE"):
+        scoop = Path(env["USERPROFILE"]) / "scoop"
+        candidates.append(scoop / "shims" / "tesseract.exe")
+        candidates.append(scoop / "apps" / "tesseract" / "current" / "tesseract.exe")
+    return candidates
+
+
+def find_tesseract() -> Optional[str]:
+    """The command that runs Tesseract, or None when it is not installed."""
+    if shutil.which("tesseract") is not None:
+        return "tesseract"
+    if sys.platform == "win32":
+        for candidate in _windows_tesseract_candidates():
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def run_tesseract(args: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """Run Tesseract and capture its output (UTF-8, whatever the system's code page)."""
+    command = find_tesseract() or "tesseract"
+    kwargs: dict = {}
+    if sys.platform == "win32":
+        # The daemon has no console: without this a console window would flash
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+    return subprocess.run(
+        [command, *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        **kwargs,
+    )
+
+
 class OcrEngine:
     """Extracts text from images using native Tesseract CLI (to keep uv environment lightweight)."""
 
@@ -37,8 +94,8 @@ class OcrEngine:
         self._available_langs: Optional[set[str]] = None
 
     def is_available(self) -> bool:
-        """Check if tesseract CLI is installed and available on PATH."""
-        return shutil.which("tesseract") is not None
+        """Check if tesseract CLI is installed."""
+        return find_tesseract() is not None
 
     def get_available_languages(self) -> set[str]:
         """Check available tesseract language data packs."""
@@ -51,12 +108,7 @@ class OcrEngine:
             return set()
 
         try:
-            res = subprocess.run(
-                ["tesseract", "--list-langs"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
+            res = run_tesseract(["--list-langs"], timeout=3)
             if res.returncode == 0:
                 lines = [
                     line.strip() for line in res.stdout.splitlines() if line.strip()
@@ -124,8 +176,8 @@ class OcrEngine:
         """
         if not self.is_available():
             logger.error(
-                "Tesseract CLI not found. Please install tesseract and language packs:\n"
-                "Arch Linux: sudo pacman -S tesseract tesseract-data-ita tesseract-data-eng"
+                "Tesseract CLI not found. Please install tesseract and language packs "
+                "(run `select-to-speech --check` for the command)"
             )
             return ""
 
@@ -137,18 +189,13 @@ class OcrEngine:
         lang_req = languages or self.default_languages
         lang_flag = self._resolve_lang_flag(lang_req)
 
-        cmd = ["tesseract", str(img_path), "stdout"]
+        args = [str(img_path), "stdout"]
         if lang_flag:
-            cmd.extend(["-l", lang_flag])
+            args.extend(["-l", lang_flag])
 
-        logger.debug(f"Running Tesseract OCR: {' '.join(cmd)}")
+        logger.debug(f"Running Tesseract OCR: tesseract {' '.join(args)}")
         try:
-            res = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
+            res = run_tesseract(args, timeout=15)
             if res.returncode != 0:
                 logger.warning(
                     f"Tesseract exited with status {res.returncode}: {res.stderr}"

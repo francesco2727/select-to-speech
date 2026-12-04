@@ -18,7 +18,7 @@ def test_check_system_dependencies_all_present():
 
     with (
         patch("select_to_speech.system_check.shutil.which", side_effect=fake_which),
-        patch("select_to_speech.system_check.subprocess.run") as mock_run,
+        patch("select_to_speech.ocr_engine.subprocess.run") as mock_run,
     ):
         mock_run.return_value = MagicMock(
             returncode=0, stdout="List of available languages (2):\neng\nita\n"
@@ -90,7 +90,7 @@ def test_detect_language_and_multilingual_check():
 
     with (
         patch("select_to_speech.system_check.shutil.which", side_effect=fake_which),
-        patch("select_to_speech.system_check.subprocess.run") as mock_run,
+        patch("select_to_speech.ocr_engine.subprocess.run") as mock_run,
     ):
         mock_run.return_value = MagicMock(
             returncode=0, stdout="List of available languages (2):\neng\nita\n"
