@@ -61,6 +61,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Windows screen snipping, used to select the screen rectangle for OCR reading.",
         "builtin_label": "built into Windows",
         "win_langs_hint": "Run the Tesseract installer again and select the additional language data (e.g. Italian).",
+        "desc_win_voices": "Voices installed in Windows, used by the default speech engine; no download needed.",
+        "win_voices_hint": "Add a voice in Settings > Time & language > Speech.",
     },
     "it": {
         "title": "SELECT-TO-SPEECH - CONTROLLO DIPENDENZE DI SISTEMA",
@@ -101,6 +103,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Cattura schermo di Windows, usata per selezionare il rettangolo di schermo da leggere con l'OCR.",
         "builtin_label": "integrato in Windows",
         "win_langs_hint": "Esegui di nuovo l'installer di Tesseract e seleziona i dati linguistici aggiuntivi (es. italiano).",
+        "desc_win_voices": "Voci installate in Windows, usate dal motore vocale predefinito; nessun download necessario.",
+        "win_voices_hint": "Aggiungi una voce in Impostazioni > Data/ora e lingua > Riconoscimento vocale.",
     },
     "fr": {
         "title": "SELECT-TO-SPEECH - VÉRIFICATION DES DÉPENDANCES SYSTÈME",
@@ -141,6 +145,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Capture d'écran de Windows, utilisée pour sélectionner le rectangle d'écran à lire par OCR.",
         "builtin_label": "intégré à Windows",
         "win_langs_hint": "Relancez l'installateur de Tesseract et sélectionnez les données linguistiques supplémentaires (ex. italien).",
+        "desc_win_voices": "Voix installées dans Windows, utilisées par le moteur vocal par défaut ; aucun téléchargement nécessaire.",
+        "win_voices_hint": "Ajoutez une voix dans Paramètres > Heure et langue > Voix.",
     },
     "es": {
         "title": "SELECT-TO-SPEECH - VERIFICACIÓN DE DEPENDENCIAS DEL SISTEMA",
@@ -181,6 +187,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Recorte de pantalla de Windows, usado para seleccionar el rectángulo de pantalla para lectura OCR.",
         "builtin_label": "integrado en Windows",
         "win_langs_hint": "Ejecute de nuevo el instalador de Tesseract y seleccione los datos de idioma adicionales (ej. italiano).",
+        "desc_win_voices": "Voces instaladas en Windows, usadas por el motor de voz predeterminado; no requiere descarga.",
+        "win_voices_hint": "Añada una voz en Configuración > Hora e idioma > Voz.",
     },
 }
 
@@ -246,6 +254,16 @@ def _check_windows_ducking() -> bool:
     except (ImportError, OSError):
         return False
     return True
+
+
+def _windows_voice_names() -> list[str]:
+    """Names of the voices installed in Windows (empty if SAPI cannot be reached)."""
+    try:
+        from .windows.sapi_engine import installed_voices
+
+        return [voice.name for voice in installed_voices()]
+    except Exception:
+        return []
 
 
 def _check_pulseaudio() -> bool:
@@ -359,6 +377,17 @@ def check_system_dependencies(lang: str | None = None) -> bool:
         )
         logger.error(f"    └─ {msg['purpose_label']} {desc_portaudio}")
         missing_required.append(("portaudio", "portaudio", desc_portaudio))
+
+    # voices installed in Windows (the default engine there)
+    if is_windows:
+        voice_names = _windows_voice_names()
+        if voice_names:
+            logger.info(f"  ✓ Windows voices ({', '.join(voice_names)})")
+            logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_voices']}")
+        else:
+            logger.warning(f"  ⚠ Windows voices {msg['missing_opt_tag']}")
+            logger.warning(f"    └─ {msg['purpose_label']} {msg['desc_win_voices']}")
+            logger.warning(f"    👉 {msg['win_voices_hint']}")
 
     # kokoro model check
     desc_kokoro_model = msg["desc_kokoro_model"]

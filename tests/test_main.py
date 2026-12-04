@@ -66,7 +66,7 @@ def test_process_text(mock_app):
 
 def test_reload_config(mock_app):
     new_config = AppConfig(
-        voice=VoiceConfig(model="kokoro-v1.0-fp16"),
+        voice=VoiceConfig(engine="kokoro", model="kokoro-v1.0-fp16"),
         audio=AudioConfig(device_id=2, ducking=False),
         keyboard=KeyboardConfig(modifier_key="control", trigger_key="F1"),
     )

@@ -213,11 +213,27 @@ class SelectToSpeechApp:
 
         logger.info("Configuration successfully reloaded")
 
+    def _language_voices(self) -> dict[str, str]:
+        """Language -> voice the active engine would speak it with.
+
+        The configured voices, plus those an engine finds on the system by itself
+        (the voices installed in Windows need no configuration).
+        """
+        voices = dict(self.config.voice.active_language_models())
+        found = getattr(self.tts_engine, "installed_language_voices", None)
+        if callable(found):
+            installed = found()
+            if isinstance(installed, dict):
+                # What is installed decides: a configured voice that was removed
+                # from the system must not keep its language
+                voices = dict(installed)
+        return voices
+
     def _detector_languages(self) -> list[Language]:
         """Languages lingua must tell apart: those with a configured voice, plus the default."""
         languages = [
             _LINGUA_LANGUAGES[code]
-            for code, model in self.config.voice.active_language_models().items()
+            for code, model in self._language_voices().items()
             if model and code in _LINGUA_LANGUAGES
         ]
         default_lang = _LINGUA_LANGUAGES.get(
@@ -520,7 +536,7 @@ class SelectToSpeechApp:
         A given ``language`` skips detection.
         """
         detected = language or self._detect_language(text)
-        if detected and self.config.voice.active_language_models().get(detected):
+        if detected and self._language_voices().get(detected):
             language = detected
             logger.info(f"Detected language: {language}")
         else:
