@@ -113,6 +113,8 @@ class SelectToSpeechApp:
         self._ocr_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._shortcut_lock = threading.Lock()
+        self._reading_lock = threading.Lock()
+        self._readings = 0
         self._last_shortcut_time: float = 0.0
         self._last_stop_time: float = 0.0
 
@@ -206,6 +208,9 @@ class SelectToSpeechApp:
             self.keyboard_handler.stop()
             self.keyboard_handler = self._make_keyboard_handler()
             self.keyboard_handler.start()
+            with self._reading_lock:
+                # A reading in progress keeps its pause and stop shortcuts
+                self.keyboard_handler.set_playback_active(self._readings > 0)
 
         # 4. Rebuild the lingua detector only when the set of languages changed
         if self._detector_languages() != self._lingua_languages:
@@ -329,12 +334,33 @@ class SelectToSpeechApp:
         if play_feedback and getattr(self.config.audio, "sound_feedback", True):
             SoundFeedback.play_start()
         self._process_thread = threading.Thread(
-            target=self.process_text,
+            target=self._read_text,
             args=(text, self._stop_event),
             kwargs={"language": language},
             daemon=True,
         )
         self._process_thread.start()
+
+    def _read_text(
+        self, text: str, stop_event: threading.Event, language: Optional[str] = None
+    ) -> bool:
+        """Read ``text`` aloud, holding the pause and stop shortcuts meanwhile."""
+        self._set_reading(True)
+        try:
+            return self.process_text(text, stop_event, language=language)
+        finally:
+            self._set_reading(False)
+
+    def _set_reading(self, started: bool) -> None:
+        """Count the readings in progress and tell the keyboard handler about it.
+
+        A new reading starts before the one it replaces has finished, so a plain
+        flag would be cleared by the old one while the new one is speaking.
+        """
+        with self._reading_lock:
+            self._readings += 1 if started else -1
+            self._readings = max(self._readings, 0)
+            self.keyboard_handler.set_playback_active(self._readings > 0)
 
     def _on_shortcut_pressed(self) -> None:
         """Callback when keyboard shortcut is pressed"""

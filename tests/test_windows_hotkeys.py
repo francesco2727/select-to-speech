@@ -3,6 +3,7 @@
 import queue
 import sys
 import threading
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,6 +28,7 @@ class FakeWin32:
         self.taken = taken or {}
         self.registered: dict[int, tuple[int, int]] = {}
         self.unregistered: list[int] = []
+        self.released: set[int] = set()
         self.events: queue.Queue = queue.Queue()
         self.register_thread: int | None = None
         self.unregister_threads: set[int] = set()
@@ -45,10 +47,18 @@ class FakeWin32:
         error = self.taken.get((modifiers & ~MOD_NOREPEAT, vk), 0)
         if error == 0:
             self.registered[hotkey_id] = (modifiers, vk)
+            self.released.discard(hotkey_id)
         return error
+
+    def held(self) -> dict[int, tuple[int, int]]:
+        """The hotkeys registered right now."""
+        return {
+            i: combo for i, combo in self.registered.items() if i not in self.released
+        }
 
     def unregister(self, hotkey_id: int) -> None:
         self.unregister_threads.add(threading.get_ident())
+        self.released.add(hotkey_id)
         self.unregistered.append(hotkey_id)
 
     def wait_hotkey(self):
@@ -56,6 +66,9 @@ class FakeWin32:
 
     def post_quit(self, thread_id: int) -> None:
         self.events.put(None)
+
+    def post_wake(self, thread_id: int) -> None:
+        self.events.put(hotkeys.WAKE)
 
     def press(self, modifiers: int, vk: int) -> None:
         for hotkey_id, combo in self.registered.items():
@@ -180,21 +193,127 @@ def test_a_failing_callback_does_not_stop_the_listener():
     good.assert_called_once()
 
 
-def test_listener_without_any_usable_hotkey_ends_at_once():
+def test_listener_without_any_usable_hotkey_can_still_be_stopped():
     api = FakeWin32(taken={(MOD_ALT, ord("A")): 1409})
     listener = WindowsHotkeyListener({"<alt>+a": MagicMock()}, api=api)
     listener.start()
+    assert listener.errors == {"<alt>+a": "in_use"}
+    listener.stop()
     listener.join(timeout=5)
     assert not listener._thread.is_alive()
     listener.stop()  # must not raise on a finished thread
+
+
+def _wait_until(condition, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert condition()
+
+
+def test_inactive_hotkeys_are_held_only_while_active():
+    """Pause and stop must not be taken away from other applications when idle."""
+    api = FakeWin32()
+    play, stop = MagicMock(), MagicMock()
+    listener = WindowsHotkeyListener(
+        {"<alt>+<esc>": play, "<alt>+s": stop}, api=api, inactive=["<alt>+s"]
+    )
+    listener.start()
+    try:
+        assert listener.errors == {}
+        held = lambda: {combo[1] for combo in api.held().values()}  # noqa: E731
+        assert held() == {0x1B}
+
+        listener.set_active(["<alt>+s"], True)
+        _wait_until(lambda: held() == {0x1B, ord("S")})
+        api.press(MOD_ALT, ord("S"))
+        _wait_until(lambda: stop.called)
+
+        listener.set_active(["<alt>+s"], False)
+        _wait_until(lambda: held() == {0x1B})
+        # Registered and released on the listener thread, like everything else
+        assert api.unregister_threads == {api.register_thread}
+    finally:
+        listener.stop()
+        listener.join(timeout=5)
+
+
+def test_activating_a_hotkey_taken_meanwhile_reports_it():
+    api = FakeWin32()
+    listener = WindowsHotkeyListener(
+        {"<alt>+s": MagicMock()}, api=api, inactive=["<alt>+s"]
+    )
+    listener.start()
+    try:
+        assert listener.errors == {}
+        api.taken[(MOD_ALT, ord("S"))] = 1409
+        listener.set_active(["<alt>+s"], True)
+        _wait_until(lambda: listener.errors == {"<alt>+s": "in_use"})
+        del api.taken[(MOD_ALT, ord("S"))]
+        listener.set_active(["<alt>+s"], True)
+        _wait_until(lambda: listener.errors == {})
+    finally:
+        listener.stop()
+        listener.join(timeout=5)
+
+
+def test_unavailable_inactive_hotkey_is_reported_at_start():
+    api = FakeWin32(taken={(MOD_ALT, ord("S")): 1409})
+    listener = WindowsHotkeyListener(
+        {"<alt>+s": MagicMock()}, api=api, inactive=["<alt>+s"]
+    )
+    listener.start()
+    try:
+        assert listener.errors == {"<alt>+s": "in_use"}
+    finally:
+        listener.stop()
+        listener.join(timeout=5)
+
+
+def test_keyboard_handler_holds_pause_and_stop_only_during_playback(monkeypatch):
+    api = FakeWin32()
+    created: list[WindowsHotkeyListener] = []
+
+    def make(hotkey_map, inactive=()):
+        created.append(WindowsHotkeyListener(hotkey_map, api=api, inactive=inactive))
+        return created[-1]
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(hotkeys, "WindowsHotkeyListener", make)
+    handler = KeyboardHandler(
+        on_play=MagicMock(),
+        on_pause=MagicMock(),
+        on_stop=MagicMock(),
+        on_ocr=MagicMock(),
+    )
+    held = lambda: {combo[1] for combo in api.held().values()}  # noqa: E731
+    handler.start()
+    try:
+        assert held() == {0x1B, ord("R")}
+        handler.set_playback_active(True)
+        _wait_until(lambda: held() == {0x1B, ord("R"), ord("W"), ord("S")})
+        handler.set_playback_active(False)
+        _wait_until(lambda: held() == {0x1B, ord("R")})
+    finally:
+        handler.stop()
+        created[0].join(timeout=5)
+
+
+def test_set_playback_active_is_harmless_with_other_listeners():
+    handler = KeyboardHandler(
+        on_play=MagicMock(), on_pause=MagicMock(), on_stop=MagicMock()
+    )
+    handler.set_playback_active(True)  # not started
+    handler.listener = object()  # pynput's listener has no set_active
+    handler.set_playback_active(False)
 
 
 def test_keyboard_handler_uses_registered_hotkeys_on_windows(monkeypatch):
     api = FakeWin32(taken={(MOD_CONTROL | MOD_ALT, ord("R")): 1409})
     created: list[WindowsHotkeyListener] = []
 
-    def make(hotkey_map):
-        created.append(WindowsHotkeyListener(hotkey_map, api=api))
+    def make(hotkey_map, inactive=()):
+        created.append(WindowsHotkeyListener(hotkey_map, api=api, inactive=inactive))
         return created[-1]
 
     monkeypatch.setattr(sys, "platform", "win32")

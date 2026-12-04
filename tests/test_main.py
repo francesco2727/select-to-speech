@@ -211,3 +211,24 @@ def test_ocr_missing_message_falls_back_to_english():
     from select_to_speech.ocr_engine import ocr_missing_message, OCR_MISSING_MESSAGES
 
     assert ocr_missing_message("xx") == OCR_MISSING_MESSAGES["en"]
+
+
+def test_pause_and_stop_shortcuts_follow_the_readings_in_progress(mock_app):
+    """A new reading starts before the replaced one ends: the shortcuts must stay."""
+    active = mock_app.keyboard_handler.set_playback_active
+
+    mock_app._set_reading(True)
+    mock_app._set_reading(True)  # second reading replaces the first
+    mock_app._set_reading(False)  # the first one winds down
+    assert active.call_args_list[-1].args == (True,)
+    mock_app._set_reading(False)
+    assert active.call_args_list[-1].args == (False,)
+
+
+def test_reading_releases_the_shortcuts_even_when_it_fails(mock_app):
+    with patch.object(mock_app, "process_text", side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError):
+            mock_app._read_text("text", threading.Event())
+    assert mock_app.keyboard_handler.set_playback_active.call_args_list[-1].args == (
+        False,
+    )
