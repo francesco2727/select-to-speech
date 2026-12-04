@@ -4,15 +4,16 @@ Welcome! If you are an AI agent working on this project, please read this guide 
 
 ## Project Overview
 
-**Select-to-Speech** is a Wayland-native text-to-speech application for Linux that reads selected text aloud using a keyboard shortcut. It supports automatic language detection and uses the Kokoro ONNX offline TTS engine.
+**Select-to-Speech** is a text-to-speech application that reads selected text aloud using a keyboard shortcut. It is Wayland-native on Linux, and a Windows 10/11 port is in progress (the daemon works there; GUI, packaging and installer are not done yet). It supports automatic language detection and speaks offline with the Kokoro or Piper ONNX engines, or on Windows with the voices installed in the system.
 
 ### Architecture
 The project is split into two main components:
 1. **Backend / Daemon (Python)**:
    - Located in the `src/select_to_speech/` directory (tests in `tests/`).
    - Built with Python 3.12+ and managed via `uv` (`uv run pytest`).
-   - Uses FastAPI over a Unix Domain Socket for IPC with the GUI.
-   - Responsible for hotkey listening, clipboard/OCR capture, language detection, Sherpa-ONNX (Kokoro) TTS synthesis, and audio playback.
+   - Uses FastAPI for IPC with the GUI: over a Unix Domain Socket on Linux, over loopback TCP with a per-run token on Windows.
+   - Responsible for hotkey listening, clipboard/OCR capture, language detection, TTS synthesis (Sherpa-ONNX Kokoro/Piper, Windows voices), and audio playback.
+   - Everything Windows-specific lives in the `src/select_to_speech/windows/` subpackage.
 
 2. **Frontend / GUI (Flutter)**:
    - Located in the `src/ui/` directory.
@@ -30,3 +31,11 @@ The project is split into two main components:
 
 2. **Documentation**:
    Keep `README.md` and inline documentation updated if you change system requirements, setup scripts (`install.sh`, `install-local.sh`), or default configurations.
+
+3. **Linux and Windows**:
+   The Windows port must not change how the app behaves on Linux.
+   - Put Windows code in `src/select_to_speech/windows/` and reach it through a branch on `sys.platform == "win32"` (`Platform.isWindows` in Dart), importing it lazily. Linux-only and Windows-only dependencies carry a platform marker in `pyproject.toml`.
+   - Never build `~/.config`, `~/.local/...` or `/tmp` paths by hand: use `get_config_dir()`, `get_data_dir()`, `get_state_dir()` and `get_log_dir()` from `config.py` (XDG layout on Linux, `%LOCALAPPDATA%\select-to-speech\{config,data,state}` on Windows).
+   - Windows modules take their Win32/COM layer as a constructor argument, so that their tests (`tests/test_windows_*.py`) run on Linux with fakes. `uv run pytest` must pass on both platforms: a test that depends on the platform pins it with `monkeypatch` or is skipped with `skipif`, and states the engine or shortcuts it needs instead of relying on a default.
+   - Tests never touch the user's real configuration, data or logs (`tests/conftest.py` redirects them).
+   - Behaviour that depends on Windows itself (shortcuts, clipboard, audio sessions, voices) is only proven by trying it on a real Windows machine: say so when you could not.
