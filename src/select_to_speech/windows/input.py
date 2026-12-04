@@ -127,6 +127,21 @@ class Keyboard:
         self._user32.GetClassNameW(hwnd, buffer, len(buffer))
         return buffer.value
 
+    def _needs_menu_mask(self, held: list[int]) -> bool:
+        """Whether releasing the held modifiers would open a menu.
+
+        The hotkey's own key never reaches the application, which sees Alt or Win
+        pressed and released alone and opens its menu bar or the Start menu. A key
+        that does nothing, sent in between, prevents that. It is not sent when:
+
+        - Ctrl is held too: a menu key released together with Ctrl opens nothing;
+        - a console is in front: it has no menu to open, and any key press there
+          clears the selection that is about to be copied.
+        """
+        if VK_CONTROL in held or not any(vk in MENU_KEYS for vk in held):
+            return False
+        return self.foreground_window_class() not in CONSOLE_WINDOW_CLASSES
+
     def clear_modifiers(self, timeout: float = 0.6) -> None:
         """Make sure no modifier is down before a shortcut is injected.
 
@@ -137,10 +152,7 @@ class Keyboard:
         held = self.held_modifiers()
         if not held:
             return
-        if any(vk in MENU_KEYS for vk in held):
-            # The hotkey's own key never reached the application, which would see Alt
-            # or Win pressed and released alone and open its menu bar or the Start
-            # menu. A key that does nothing in between prevents that.
+        if self._needs_menu_mask(held):
             self.send([key_event(VK_MASK), key_event(VK_MASK, up=True)])
 
         deadline = time.monotonic() + timeout

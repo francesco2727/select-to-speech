@@ -226,6 +226,74 @@ def test_copy_events_press_and_release_in_order(use_insert, key, extended):
     assert [e.ki.dwFlags & 1 for e in events] == [0, extended, extended, 0]
 
 
+class _ScriptedKeyboard(input_module.Keyboard):
+    """The real modifier logic over scripted key state (no Win32 calls)."""
+
+    def __init__(self, held, window_class="Notepad", release_after=1):
+        self.held = list(held)
+        self.window_class = window_class
+        self.release_after = release_after  # polls until the user lets go
+        self.sent: list[tuple[int, bool]] = []
+        self._polls = 0
+
+    def held_modifiers(self):
+        self._polls += 1
+        return list(self.held) if self._polls <= self.release_after else []
+
+    def foreground_window_class(self):
+        return self.window_class
+
+    def send(self, events):
+        self.sent.extend(
+            (e.ki.wVk, bool(e.ki.dwFlags & input_module.KEYEVENTF_KEYUP))
+            for e in events
+        )
+        return True
+
+
+MASK = [(input_module.VK_MASK, False), (input_module.VK_MASK, True)]
+ALT, CTRL, WIN = input_module.VK_MENU, input_module.VK_CONTROL, input_module.VK_LWIN
+
+
+def test_alt_alone_is_masked_so_the_menu_bar_does_not_open():
+    keyboard = _ScriptedKeyboard(held=[ALT])
+    keyboard.clear_modifiers(timeout=0.2)
+    assert keyboard.sent == MASK
+
+
+def test_win_alone_is_masked_so_the_start_menu_does_not_open():
+    keyboard = _ScriptedKeyboard(held=[WIN])
+    keyboard.clear_modifiers(timeout=0.2)
+    assert keyboard.sent == MASK
+
+
+def test_no_key_is_sent_for_ctrl_alt_the_default_modifier():
+    """Released together with Ctrl, Alt opens no menu: nothing must be injected."""
+    keyboard = _ScriptedKeyboard(held=[CTRL, ALT])
+    keyboard.clear_modifiers(timeout=0.2)
+    assert keyboard.sent == []
+
+
+@pytest.mark.parametrize("window_class", sorted(input_module.CONSOLE_WINDOW_CLASSES))
+def test_no_key_is_sent_to_a_console(window_class):
+    """Regression: any key press in a terminal clears the selection to be copied."""
+    keyboard = _ScriptedKeyboard(held=[ALT], window_class=window_class)
+    keyboard.clear_modifiers(timeout=0.2)
+    assert keyboard.sent == []
+
+
+def test_nothing_is_done_when_no_modifier_is_held():
+    keyboard = _ScriptedKeyboard(held=[])
+    keyboard.clear_modifiers(timeout=0.2)
+    assert keyboard.sent == []
+
+
+def test_modifiers_still_held_after_the_timeout_are_released():
+    keyboard = _ScriptedKeyboard(held=[CTRL, ALT], release_after=10**6)
+    keyboard.clear_modifiers(timeout=0.05)
+    assert keyboard.sent == [(CTRL, True), (ALT, True)]
+
+
 def test_consoles_are_recognised_by_window_class():
     assert "ConsoleWindowClass" in input_module.CONSOLE_WINDOW_CLASSES
     assert "CASCADIA_HOSTING_WINDOW_CLASS" in input_module.CONSOLE_WINDOW_CLASSES

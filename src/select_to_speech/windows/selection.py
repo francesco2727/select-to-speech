@@ -83,13 +83,13 @@ class WindowsSelectionListener:
             sequence = clipboard.sequence_number()
             keyboard.clear_modifiers()
             if not keyboard.send_copy():
-                logger.debug("The copy shortcut could not be sent to the active window")
+                logger.info("The copy shortcut could not be sent to the active window")
                 return None
 
             if not self._wait_for_copy(clipboard, sequence):
                 # Nothing selected, or the application does not copy: the clipboard
                 # was not touched, so there is nothing to put back
-                logger.debug("The active application did not copy anything")
+                logger.info("The active application did not copy anything")
                 return None
 
             text: Optional[str] = None
