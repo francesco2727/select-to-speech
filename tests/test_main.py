@@ -64,6 +64,51 @@ def test_process_text(mock_app):
         mock_app.audio_player.play_stream.assert_called_once()
 
 
+def _drain(audio_queue, pitch=1.0):
+    """Stand-in for AudioPlayer.play_stream: wait for the end of the synthesis."""
+    while audio_queue.get(timeout=5) is not None:
+        pass
+    return True
+
+
+def test_process_text_fails_when_engine_produces_no_audio(mock_app, caplog):
+    # An engine without a usable voice logs the reason and yields nothing.
+    mock_app.tts_engine.synthesize_stream.return_value = iter([])
+    mock_app.audio_player.play_stream.side_effect = _drain
+
+    with (
+        patch.object(mock_app, "_detect_language", return_value="en"),
+        patch("select_to_speech.main.SoundFeedback") as feedback,
+        caplog.at_level("INFO", logger="select_to_speech.main"),
+    ):
+        result = mock_app.process_text("Hello there", threading.Event())
+
+    assert result is False
+    feedback.play_error.assert_called_once()
+    assert "produced no audio" in caplog.text
+    assert "Successfully read text" not in caplog.text
+
+
+def test_process_text_stopped_before_audio_is_not_an_error(mock_app):
+    stop_event = threading.Event()
+
+    def _stopped(*args, **kwargs):
+        stop_event.set()
+        return iter([])
+
+    mock_app.tts_engine.synthesize_stream.side_effect = _stopped
+    mock_app.audio_player.play_stream.side_effect = _drain
+
+    with (
+        patch.object(mock_app, "_detect_language", return_value="en"),
+        patch("select_to_speech.main.SoundFeedback") as feedback,
+    ):
+        result = mock_app.process_text("Hello there", stop_event)
+
+    assert result is False
+    feedback.play_error.assert_not_called()
+
+
 def test_reload_config(mock_app):
     new_config = AppConfig(
         voice=VoiceConfig(engine="kokoro", model="kokoro-v1.0-fp16"),
