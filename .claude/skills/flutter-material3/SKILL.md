@@ -55,7 +55,18 @@ These conventions are settled design decisions from the settings UI; do not regr
 - Clicks: KDE sends a left click as `TrayIconClickedEvent`; GNOME's AppIndicator extension opens the menu on a single click and reports only `TrayIconDoubleClickedEvent`. Both open the settings window through `_openSettingsWindow()`, which ignores a second request within a second (a KDE double click is a click + a double click). The menu uses `ContextMenuTrigger.rightClicked`.
 - **Adaptive tray icon**: monochrome, following the system theme. The icon is loaded by the app (gdk-pixbuf) and sent to the panel as a pixmap, which the panel scales, so it is a **128 px PNG**: `select_to_speech_tray_icon_light.png` is WHITE (dark theme), `select_to_speech_tray_icon_dark.png` is BLACK (light theme). The `.svg` files with the same names are their sources: after editing one, re-render the PNG at 128×128. `_trayIconAsset()` picks the asset and `didChangePlatformBrightness` re-applies it via `_applyTrayIcon()`. Do not use SVG for the tray: it would need the librsvg gdk-pixbuf loader at runtime and be sent at its 512 px intrinsic size. The colored `select_to_speech_tray_icon.svg` is the application icon (installed as `com.selecttospeech.gui`), not the tray icon.
 
+## Windows runner (`src/ui/windows/`)
+
+- Generated with `flutter create --platforms=windows` and then customized to behave like `linux/my_application.cc`; shared names (window class, mutex, show message) are in `runner/app_identity.h`. Do not regenerate it over the existing files.
+- `main.cpp`: single instance through a named mutex. A second launch finds the first window by its class (`SELECT_TO_SPEECH_GUI_WINDOW`), posts it a registered message and exits; that is how "Settings" in the tray menu (which launches the executable again) reopens the window. `--background` creates the window without showing it.
+- `flutter_window.cpp`: `WM_CLOSE` hides the window and is handled *before* Flutter sees it (Flutter would treat it as a request to exit). The app quits only through `exit(0)` in `_quit`.
+- `select_to_speech/system` method channel: `taskbarUsesLightTheme` (registry `SystemUsesLightTheme`) and the `taskbarThemeChanged` notification. The tray icon follows the taskbar theme, which on Windows is separate from the app theme that `platformBrightness` reports.
+- Backend transport: `createUdsClient()` returns `TcpIpcClient` on Windows, which redirects the same `http://localhost/...` requests to the port in `%LOCALAPPDATA%\select-to-speech\state\ipc.json` and adds the `X-STS-Token` header, re-reading the file at every request. Keep writing request URLs as `http://localhost/...`.
+- `_quit` on Windows uses `POST /shutdown` and waits for the backend; it never relies on `kill()` alone.
+- Everything Windows-specific in Dart is behind `Platform.isWindows`; the "Windows" engine segment and its voice dropdown exist only there.
+- Flutter cannot build from a `\\wsl.localhost` path: build from a copy of `src/ui` on a Windows disk (`flutter build windows --release`). Behaviour of the window, tray and shortcuts is only proven on a real Windows desktop.
+
 ## Dependencies and backend integration
 
 - Add or change Flutter dependencies only through `src/ui/pubspec.yaml`, then run `flutter pub get`. Never edit `pubspec.lock` by hand.
-- The UI communicates with the backend over a UDS-based HTTP API. If you change a call to the Python backend, keep it consistent with the FastAPI endpoints in `src/select_to_speech/` (and vice versa).
+- The UI communicates with the backend over an HTTP API: on a Unix domain socket on Linux, on loopback TCP with a per-run token on Windows. If you change a call to the Python backend, keep it consistent with the FastAPI endpoints in `src/select_to_speech/` (and vice versa).

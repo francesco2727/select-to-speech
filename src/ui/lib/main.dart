@@ -149,12 +149,13 @@ const Duration _restartWindow = Duration(seconds: 60);
 const Duration _restartDelay = Duration(seconds: 3);
 
 Future<void> startPythonBackend() async {
-  // The backend creates its socket only once it is listening: if the file is missing
-  // no backend is running, so skip the probe and launch it right away.
-  // If it exists, probe it (it may be a stale socket left by a crashed backend).
+  // The backend creates its socket (on Windows, its connection file) only once it
+  // is listening: if the file is missing no backend is running, so skip the probe
+  // and launch it right away.
+  // If it exists, probe it (it may be a stale one left by a crashed backend).
   final client = createUdsClient();
   try {
-    for (int i = 0; File(udsSocketPath()).existsSync() && i < 3; i++) {
+    for (int i = 0; File(ipcEndpointPath()).existsSync() && i < 3; i++) {
       try {
         final res = await client
             .get(Uri.parse('http://localhost/status'))
@@ -183,24 +184,31 @@ Future<void> startPythonBackend() async {
     // started via /usr/bin/select-to-speech-gui.
     final String executablePath = Platform.resolvedExecutable;
     final String exeDir = File(executablePath).parent.path;
+    final String sep = Platform.pathSeparator;
+    final String backendName =
+        Platform.isWindows ? 'select-to-speech.exe' : 'select-to-speech';
+    final String venvBinDir = Platform.isWindows ? 'Scripts' : 'bin';
 
     // Native packages: /usr/lib/select-to-speech/{gui,backend}/
+    // (on Windows the installer uses the same two folders).
     final packagedBackend =
-        '${File(exeDir).parent.path}/backend/select-to-speech';
+        '${File(exeDir).parent.path}${sep}backend$sep$backendName';
     if (File(packagedBackend).existsSync()) {
       _backendPath = packagedBackend;
     }
 
-    // Traverse upwards to look for .venv or local binary
+    // Traverse upwards to look for .venv or local binary. The root is its own
+    // parent ("/" on Linux, "C:\" on Windows).
     if (_backendPath == null) {
       Directory current = Directory(executablePath).parent;
-      while (current.path != '/') {
-        final venvBin = '${current.path}/.venv/bin/select-to-speech';
+      while (current.parent.path != current.path) {
+        final venvBin =
+            '${current.path}$sep.venv$sep$venvBinDir$sep$backendName';
         if (File(venvBin).existsSync()) {
           _backendPath = venvBin;
           break;
         }
-        if (Directory('${current.path}/.venv').existsSync()) {
+        if (Directory('${current.path}$sep.venv').existsSync()) {
           _backendPath = venvBin;
           break;
         }
@@ -278,7 +286,77 @@ String udsSocketPath() {
   return '$homeDir/.local/state/select-to-speech/ipc.sock';
 }
 
+/// Windows: file in which the backend publishes the loopback port it listens
+/// on and the token every request must carry (`get_state_dir()` in config.py).
+String ipcInfoPath() {
+  final String base = Platform.environment['LOCALAPPDATA'] ??
+      '${Platform.environment['USERPROFILE'] ?? ''}\\AppData\\Local';
+  return '$base\\select-to-speech\\state\\ipc.json';
+}
+
+/// File that exists while a backend is listening.
+String ipcEndpointPath() =>
+    Platform.isWindows ? ipcInfoPath() : udsSocketPath();
+
+/// Where the backend writes its log, as shown to the user.
+String logPathForDisplay() => Platform.isWindows
+    ? '%LOCALAPPDATA%\\select-to-speech\\state\\app.log'
+    : '~/.local/state/select-to-speech/app.log';
+
+/// HTTP client for the backend on Windows, where it listens on a loopback TCP
+/// port instead of a Unix socket.
+///
+/// Requests are written for `http://localhost/...` as on Linux: each one is
+/// redirected to the published port and given the token. The connection file
+/// is read at every request, because a restarted backend has a new port and a
+/// new token.
+class TcpIpcClient extends http.BaseClient {
+  static const String tokenHeader = 'X-STS-Token';
+
+  final http.Client _inner = IOClient(HttpClient());
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final info = _readInfo();
+    if (info == null) {
+      throw http.ClientException('The backend is not running', request.url);
+    }
+    final forwarded = http.StreamedRequest(
+        request.method,
+        request.url.replace(
+            scheme: 'http',
+            host: (info['host'] as String?) ?? '127.0.0.1',
+            port: info['port'] as int))
+      ..headers.addAll(request.headers)
+      ..headers[tokenHeader] = info['token'] as String
+      ..contentLength = request.contentLength
+      ..followRedirects = request.followRedirects
+      ..maxRedirects = request.maxRedirects
+      ..persistentConnection = request.persistentConnection;
+    unawaited(request.finalize().pipe(forwarded.sink));
+    return _inner.send(forwarded);
+  }
+
+  Map<String, dynamic>? _readInfo() {
+    try {
+      final info = jsonDecode(File(ipcInfoPath()).readAsStringSync());
+      if (info is Map<String, dynamic> &&
+          info['port'] is int &&
+          info['token'] is String) {
+        return info;
+      }
+    } catch (_) {
+      // Missing, or being replaced right now by a backend that is starting.
+    }
+    return null;
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
 http.Client createUdsClient() {
+  if (Platform.isWindows) return TcpIpcClient();
   final String socketPath = udsSocketPath();
   var ioClient = HttpClient()
     ..connectionFactory = (uri, proxyHost, proxyPort) {
@@ -423,6 +501,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   tray.MenuItem? _traySettingsItem;
   tray.MenuItem? _trayQuitItem;
   DateTime? _lastSettingsOpen;
+
+  // Windows only: channel to the runner, and the theme of the taskbar it reports
+  // (null elsewhere, and until the first answer).
+  static const MethodChannel _systemChannel =
+      MethodChannel('select_to_speech/system');
+  bool? _taskbarUsesLightTheme;
   int _selectedIndex = 0;
 
   bool isLoading = true;
@@ -497,7 +581,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'diagnostics': 'Diagnostics',
       'gui_language': 'GUI Language',
       'enable_debug': 'Enable Debug Logging',
-      'check_logs': 'Check logs at ~/.local/state/select-to-speech/app.log',
+      'check_logs': 'Check logs at {path}',
       'save_success': 'Settings saved successfully!',
       'save_failed': 'Failed to save settings',
       'download_success': 'Model downloaded successfully!',
@@ -514,6 +598,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       'lang_zh': 'Chinese',
       'voice_lang_template': '{lang} Voice',
       'tts_engine': 'Speech Engine',
+      'engine_windows_desc':
+          'Voices installed in Windows: nothing to download. Quality and languages depend on the voices you have installed.',
+      'windows_add_voices': 'Add voices in Windows settings',
+      'ocr_not_installed_windows':
+          'Tesseract is not installed. To read text from the screen (OCR), install it by running "winget install -e --id UB-Mannheim.TesseractOCR" in a terminal and select the language data you need in its installer, then restart Select to Speech.',
       'engine_kokoro_desc':
           'One model (~130–350 MB) with natural voices for 8 languages.',
       'engine_piper_desc':
@@ -600,8 +689,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'diagnostics': 'Diagnostica',
       'gui_language': 'Lingua dell\'Interfaccia',
       'enable_debug': 'Abilita Log di Debug',
-      'check_logs':
-          'Controlla i log in ~/.local/state/select-to-speech/app.log',
+      'check_logs': 'Controlla i log in {path}',
       'save_success': 'Impostazioni salvate con successo!',
       'save_failed': 'Salvataggio delle impostazioni fallito',
       'download_success': 'Modello scaricato con successo!',
@@ -618,6 +706,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       'lang_zh': 'Cinese',
       'voice_lang_template': 'Voce {lang}',
       'tts_engine': 'Motore di Sintesi',
+      'engine_windows_desc':
+          'Voci installate in Windows: nessun download. Qualità e lingue dipendono dalle voci che hai installato.',
+      'windows_add_voices': 'Aggiungi voci nelle impostazioni di Windows',
+      'ocr_not_installed_windows':
+          'Tesseract non è installato. Per leggere il testo dallo schermo (OCR), installalo eseguendo "winget install -e --id UB-Mannheim.TesseractOCR" in un terminale e seleziona nel suo installer i dati delle lingue che ti servono, poi riavvia Select to Speech.',
       'engine_kokoro_desc':
           'Un unico modello (~130–350 MB) con voci naturali per 8 lingue.',
       'engine_piper_desc':
@@ -704,8 +797,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'diagnostics': 'Diagnóstico',
       'gui_language': 'Idioma de la Interfaz',
       'enable_debug': 'Habilitar Registro de Depuración',
-      'check_logs':
-          'Revisa los registros en ~/.local/state/select-to-speech/app.log',
+      'check_logs': 'Revisa los registros en {path}',
       'save_success': '¡Ajustes guardados con éxito!',
       'save_failed': 'Error al guardar los ajustes',
       'download_success': '¡Modelo descargado con éxito!',
@@ -722,6 +814,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       'lang_zh': 'Chino',
       'voice_lang_template': 'Voz {lang}',
       'tts_engine': 'Motor de Síntesis',
+      'engine_windows_desc':
+          'Voces instaladas en Windows: sin descargas. La calidad y los idiomas dependen de las voces que tengas instaladas.',
+      'windows_add_voices': 'Añadir voces en la configuración de Windows',
+      'ocr_not_installed_windows':
+          'Tesseract no está instalado. Para leer texto de la pantalla (OCR), instálalo ejecutando "winget install -e --id UB-Mannheim.TesseractOCR" en una terminal y selecciona en su instalador los datos de los idiomas que necesites; después reinicia Select to Speech.',
       'engine_kokoro_desc':
           'Un único modelo (~130–350 MB) con voces naturales para 8 idiomas.',
       'engine_piper_desc':
@@ -808,8 +905,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'diagnostics': 'Diagnostic',
       'gui_language': 'Langue de l\'Interface',
       'enable_debug': 'Activer le Journal de Débogage',
-      'check_logs':
-          'Vérifiez les journaux dans ~/.local/state/select-to-speech/app.log',
+      'check_logs': 'Vérifiez les journaux dans {path}',
       'save_success': 'Paramètres enregistrés avec succès !',
       'save_failed': 'Échec de l\'enregistrement des paramètres',
       'download_success': 'Modèle téléchargé avec succès !',
@@ -826,6 +922,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       'lang_zh': 'Chinois',
       'voice_lang_template': 'Voix {lang}',
       'tts_engine': 'Moteur de Synthèse',
+      'engine_windows_desc':
+          'Voix installées dans Windows : aucun téléchargement. La qualité et les langues dépendent des voix que vous avez installées.',
+      'windows_add_voices': 'Ajouter des voix dans les paramètres de Windows',
+      'ocr_not_installed_windows':
+          'Tesseract n\'est pas installé. Pour lire le texte à l\'écran (OCR), installez-le en exécutant "winget install -e --id UB-Mannheim.TesseractOCR" dans un terminal et sélectionnez dans son installeur les données des langues nécessaires, puis redémarrez Select to Speech.',
       'engine_kokoro_desc':
           'Un seul modèle (~130–350 Mo) avec des voix naturelles pour 8 langues.',
       'engine_piper_desc':
@@ -876,7 +977,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   String getCurrentLanguageCode() {
     final userLang = config?['gui_language'] ?? 'auto';
     if (userLang == 'auto') {
-      final systemLocale = Platform.localeName.split('_').first.toLowerCase();
+      // "it_IT.UTF-8" on Linux, "it-IT" on Windows
+      final systemLocale =
+          Platform.localeName.split(RegExp('[_-]')).first.toLowerCase();
       if (translations.containsKey(systemLocale)) {
         return systemLocale;
       }
@@ -899,6 +1002,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     apiClient = createUdsClient();
     WidgetsBinding.instance.addObserver(this);
     _initTray();
+    _initTaskbarThemeWatcher();
     _fetchData();
   }
 
@@ -907,8 +1011,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// A 128 px PNG rendered from the matching SVG: on Linux the icon is sent to
   /// the panel as a StatusNotifierItem pixmap and the panel scales it.
   String _trayIconAsset() {
-    final dark =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+    // Windows has a theme for the taskbar apart from the one of the
+    // applications, which is what the platform brightness reports.
+    final dark = _taskbarUsesLightTheme != null
+        ? !_taskbarUsesLightTheme!
+        : WidgetsBinding.instance.platformDispatcher.platformBrightness ==
             Brightness.dark;
     return dark
         ? 'images/select_to_speech_tray_icon_light.png'
@@ -919,6 +1026,26 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangePlatformBrightness() {
     super.didChangePlatformBrightness();
     _applyTrayIcon();
+  }
+
+  /// Windows: follows the theme of the taskbar, as reported by the runner
+  /// (`windows/runner/flutter_window.cpp`).
+  void _initTaskbarThemeWatcher() {
+    if (!Platform.isWindows) return;
+    _systemChannel.setMethodCallHandler((call) async {
+      if (call.method == 'taskbarThemeChanged') await _readTaskbarTheme();
+    });
+    unawaited(_readTaskbarTheme());
+  }
+
+  Future<void> _readTaskbarTheme() async {
+    try {
+      _taskbarUsesLightTheme =
+          await _systemChannel.invokeMethod<bool>('taskbarUsesLightTheme');
+      _applyTrayIcon();
+    } catch (_) {
+      // No runner channel (widget tests): keep following the platform brightness
+    }
   }
 
   void _applyTrayIcon() {
@@ -996,6 +1123,31 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _quit() async {
     _shuttingDown = true;
+    if (Platform.isWindows) {
+      // Killing a process on Windows gives it no chance to clean up (shortcuts,
+      // lowered volumes), so the backend is asked to stop and given time to do
+      // it. It is stopped even when this GUI did not start it: without the
+      // tray icon there would be no way left to close it.
+      try {
+        await apiClient
+            .post(Uri.parse('http://localhost/shutdown'))
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      final backend = pythonBackend;
+      if (backend != null) {
+        try {
+          await backend.exitCode.timeout(const Duration(seconds: 5));
+        } on TimeoutException {
+          backend.kill();
+        }
+      }
+      // Otherwise the icon stays in the notification area until the pointer
+      // moves over it.
+      try {
+        _trayIcon?.setVisible(false);
+      } catch (_) {}
+      exit(0);
+    }
     try {
       await apiClient
           .post(Uri.parse('http://localhost/stop'))
@@ -1754,8 +1906,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       (config?['voice']?['engine'] ?? 'kokoro') as String;
 
   /// Config key of the active engine's language → voice map.
-  String get _languageModelsKey =>
-      _activeEngine == 'piper' ? 'piper_language_models' : 'language_models';
+  String get _languageModelsKey => switch (_activeEngine) {
+        'piper' => 'piper_language_models',
+        'windows' => 'windows_language_models',
+        _ => 'language_models',
+      };
 
   Map<String, dynamic> get _activeLanguageModels {
     final voice = config!['voice'] as Map<String, dynamic>;
@@ -1942,6 +2097,43 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// Voices installed in Windows for a language. There is no "disabled" entry:
+  /// a language without a configured voice is read by its first voice.
+  Widget _buildWindowsVoiceDropdown(String langCode) {
+    final voices = availableVoices[langCode] ?? [];
+    final ids = voices.map((v) => v['id'] as String).toList();
+    final configured = (_activeLanguageModels[langCode] ?? '') as String;
+    final currentVal = ids.contains(configured)
+        ? configured
+        : (ids.isNotEmpty ? ids.first : null);
+
+    return DropdownButtonFormField<String>(
+      key: ValueKey('windows_voice_${langCode}_$currentVal'),
+      initialValue: currentVal,
+      isExpanded: true,
+      borderRadius: BorderRadius.circular(14),
+      items: voices
+          .map((v) => DropdownMenuItem(
+              value: v['id'] as String,
+              child: Text((v['name'] ?? v['id']) as String)))
+          .toList(),
+      onChanged: (val) {
+        if (val != null) _setLanguageVoice(langCode, val);
+      },
+    );
+  }
+
+  Widget _buildWindowsVoicesHint() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton(
+        // The "Speech" page of the Windows settings, where voices are added
+        onPressed: () => Process.run('explorer.exe', ['ms-settings:speech']),
+        child: Text(t('windows_add_voices')),
+      ),
+    );
+  }
+
   Widget _buildPiperVoicePicker(String langCode) {
     final voices = availableVoices[langCode] ?? [];
     final ref = (_activeLanguageModels[langCode] ?? '') as String;
@@ -2043,9 +2235,11 @@ class _SettingsScreenState extends State<SettingsScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildFieldLabel(label),
-          _activeEngine == 'piper'
-              ? _buildPiperVoicePicker(langCode)
-              : _buildKokoroVoiceDropdown(langCode),
+          switch (_activeEngine) {
+            'piper' => _buildPiperVoicePicker(langCode),
+            'windows' => _buildWindowsVoiceDropdown(langCode),
+            _ => _buildKokoroVoiceDropdown(langCode),
+          },
         ],
       ),
     );
@@ -2306,9 +2500,15 @@ class _SettingsScreenState extends State<SettingsScreen>
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment<String>(value: 'kokoro', label: Text('Kokoro')),
-                  ButtonSegment<String>(value: 'piper', label: Text('Piper')),
+                segments: [
+                  // Voices installed in the system: offered only on Windows
+                  if (Platform.isWindows)
+                    const ButtonSegment<String>(
+                        value: 'windows', label: Text('Windows')),
+                  const ButtonSegment<String>(
+                      value: 'kokoro', label: Text('Kokoro')),
+                  const ButtonSegment<String>(
+                      value: 'piper', label: Text('Piper')),
                 ],
                 selected: {engine},
                 onSelectionChanged: (sel) => _setEngine(sel.first),
@@ -2316,14 +2516,20 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              t(engine == 'piper' ? 'engine_piper_desc' : 'engine_kokoro_desc'),
+              t(switch (engine) {
+                'piper' => 'engine_piper_desc',
+                'windows' => 'engine_windows_desc',
+                _ => 'engine_kokoro_desc',
+              }),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
-            engine == 'piper'
-                ? _buildPiperPrecisionPicker()
-                : _buildKokoroModelPicker(),
+            switch (engine) {
+              'piper' => _buildPiperPrecisionPicker(),
+              'windows' => _buildWindowsVoicesHint(),
+              _ => _buildKokoroModelPicker(),
+            },
             const SizedBox(height: 20),
             _buildFieldLabel(t('default_language')),
             DropdownButtonFormField<String>(
@@ -2358,7 +2564,8 @@ class _SettingsScreenState extends State<SettingsScreen>
               ...langs.map(_buildLanguageVoiceDropdown),
           ],
         ),
-        _buildInstalledModelsCard(),
+        // Windows voices are not downloaded by the app: nothing to list
+        if (engine != 'windows') _buildInstalledModelsCard(),
       ],
     );
   }
@@ -2455,7 +2662,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        t(ocrInstalled ? 'no_ocr_langs' : 'ocr_not_installed'),
+                        t(ocrInstalled
+                            ? 'no_ocr_langs'
+                            : Platform.isWindows
+                                ? 'ocr_not_installed_windows'
+                                : 'ocr_not_installed'),
                         style: textTheme.bodyMedium
                             ?.copyWith(color: cs.onErrorContainer),
                       ),
@@ -2757,7 +2968,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           children: [
             _buildM3SwitchTile(
               title: t('enable_debug'),
-              subtitle: t('check_logs'),
+              subtitle:
+                  t('check_logs').replaceAll('{path}', logPathForDisplay()),
               value: config!['debug'] ?? false,
               onChanged: (val) {
                 setState(() => config!['debug'] = val);
