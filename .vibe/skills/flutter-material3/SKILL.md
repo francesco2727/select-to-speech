@@ -55,7 +55,18 @@ These conventions are settled design decisions from the settings UI; do not regr
 - Tray icons: use SVG assets from `src/ui/images/` through the patched package.
 - **Adaptive tray icon (Linux)**: the tray icon is monochrome and follows the system theme. `select_to_speech_tray_icon_light.svg` is the WHITE icon (used on a dark theme) and `select_to_speech_tray_icon_dark.svg` is the BLACK one (used on a light theme). `_trayIconAsset()` in `main.dart` picks the asset; `_SettingsScreenState` is a `WidgetsBindingObserver` and `didChangePlatformBrightness` re-applies it live via `_applyTrayIcon()`. Windows keeps `images/tray_icon.ico`. The colored `select_to_speech_tray_icon.svg` is the application icon (installed as `com.selecttospeech.gui`), not the tray icon.
 
+## Windows runner (`src/ui/windows/`)
+
+- Generated with `flutter create --platforms=windows` and then customized to behave like `linux/my_application.cc`; shared names (window class, mutex, show message) are in `runner/app_identity.h`. Do not regenerate it over the existing files.
+- `main.cpp`: single instance through a named mutex. A second launch finds the first window by its class (`SELECT_TO_SPEECH_GUI_WINDOW`), posts it a registered message and exits; that is how "Settings" in the tray menu (which launches the executable again) reopens the window. `--background` creates the window without showing it.
+- `flutter_window.cpp`: `WM_CLOSE` hides the window and is handled *before* Flutter sees it (Flutter would treat it as a request to exit). The app quits only through `exit(0)` in `_quit`.
+- `select_to_speech/system` method channel: `taskbarUsesLightTheme` (registry `SystemUsesLightTheme`) and the `taskbarThemeChanged` notification. The tray icon follows the taskbar theme, which on Windows is separate from the app theme that `platformBrightness` reports.
+- Backend transport: `createUdsClient()` returns `TcpIpcClient` on Windows, which redirects the same `http://localhost/...` requests to the port in `%LOCALAPPDATA%\select-to-speech\state\ipc.json` and adds the `X-STS-Token` header, re-reading the file at every request. Keep writing request URLs as `http://localhost/...`.
+- `_quit` on Windows uses `POST /shutdown` and waits for the backend; it never relies on `kill()` alone.
+- Everything Windows-specific in Dart is behind `Platform.isWindows`; the "Windows" engine segment and its voice dropdown exist only there.
+- Flutter cannot build from a `\\wsl.localhost` path: build from a copy of `src/ui` on a Windows disk (`flutter build windows --release`). Behaviour of the window, tray and shortcuts is only proven on a real Windows desktop.
+
 ## Dependencies and backend integration
 
 - Add or change Flutter dependencies only through `src/ui/pubspec.yaml`, then run `flutter pub get`. Never edit `pubspec.lock` by hand and never modify the patch fork's internals unless the task is specifically about it.
-- The UI communicates with the backend over a UDS-based HTTP API. If you change a call to the Python backend, keep it consistent with the FastAPI endpoints in `src/select_to_speech/` (and vice versa).
+- The UI communicates with the backend over an HTTP API: on a Unix domain socket on Linux, on loopback TCP with a per-run token on Windows. If you change a call to the Python backend, keep it consistent with the FastAPI endpoints in `src/select_to_speech/` (and vice versa).
