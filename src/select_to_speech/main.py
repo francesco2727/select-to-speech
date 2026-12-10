@@ -518,6 +518,7 @@ class SelectToSpeechApp:
                     continue
             return False
 
+        any_audio = False
         try:
             for seg_text, seg_lang, seg_phoneme_lang in segments:
                 if stop_event.is_set():
@@ -532,6 +533,7 @@ class SelectToSpeechApp:
                     stop_event=stop_event,
                 ):
                     produced = True
+                    any_audio = True
                     if not _enqueue(chunk_data):
                         return
                 # If synthesis failed, retry without the phoneme override
@@ -546,8 +548,17 @@ class SelectToSpeechApp:
                         volume=self.config.audio.volume,
                         stop_event=stop_event,
                     ):
+                        any_audio = True
                         if not _enqueue(chunk_data):
                             return
+            # An engine that cannot speak (no voice configured, model missing,
+            # download failed) logs why and yields nothing: report it as a
+            # failure instead of a reading that silently produced no sound.
+            if segments and not any_audio and not stop_event.is_set():
+                error_holder[0] = RuntimeError(
+                    f"the '{self.config.voice.engine}' engine produced no audio "
+                    f"for language '{language}'"
+                )
         except Exception as e:
             logger.error(f"Stream generation error: {e}", exc_info=True)
             error_holder[0] = e
