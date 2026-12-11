@@ -149,8 +149,90 @@ jobs:
           name: packages
           path: dist/packages
 
+  # Windows installer (64-bit Intel/AMD). The image is pinned, like the Ubuntu one.
+  # Every step is a script in packaging/windows, the same ones used locally.
+  build-windows:
+    runs-on: windows-2022
+    env:
+      # Empty outside a tag build: the scripts then use the latest tag
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the scripts read the version from the latest tag
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0 # no floating major tags since v8
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Cache slim lingua build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            build/lingua-rs/target
+          key: lingua-windows-${{ hashFiles('packaging/build-lingua.sh', 'packaging/windows/build-lingua.ps1') }}
+
+      - name: Run the tests on Windows
+        env:
+          UV_PYTHON_PREFERENCE: only-system
+        run: |
+          uv sync --frozen --python 3.12
+          uv run --frozen pytest
+
+      - name: Install locked Python dependencies
+        # Use the setup-python interpreter (not a uv-managed one) for Nuitka
+        env:
+          UV_PYTHON_PREFERENCE: only-system
+        run: uv sync --frozen --no-dev --no-editable --python 3.12
+
+      - name: Build slim lingua (only the languages the app can speak)
+        run: packaging\windows\build-lingua.ps1
+
+      - name: Compile backend with Nuitka (standalone)
+        run: packaging\windows\build-backend.ps1 -Version "$env:VERSION"
+
+      - name: Build GUI bundle
+        run: packaging\windows\build-gui.ps1 -Version "$env:VERSION"
+
+      - name: Install Inno Setup if the image does not have it
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build installer
+        run: packaging\windows\build-installer.ps1 -Version "$env:VERSION"
+
+      - name: Test installer (install, run, uninstall)
+        run: packaging\windows\test-installer.ps1
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: dist/installer
+
+      - name: Upload Dart debug symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: gui-debug-symbols-windows
+          path: build/gui-symbols
+
   release:
-    needs: [package]
+    needs: [package, build-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
@@ -174,6 +256,15 @@ jobs:
         with:
           name: packages
           path: packages
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: packages
+
+      - name: Add the Windows installer to SHA256SUMS
+        run: cd packages && sha256sum -- *-setup.exe >> SHA256SUMS
 
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v3

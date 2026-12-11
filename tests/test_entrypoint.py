@@ -28,6 +28,26 @@ def test_download_flag_forwards_model():
     m.assert_called_once_with(["--model", "kokoro-int8-multi-lang-v1_0"])
 
 
+def test_stop_flag():
+    with patch("select_to_speech.daemon_control.stop_daemon", return_value=1) as m:
+        assert entrypoint.dispatch(["--stop"]) == 1
+    m.assert_called_once_with()
+
+
+def test_stop_does_not_import_the_daemon():
+    """--stop runs while the installer waits: it must not load the speech engines."""
+    code = (
+        "import sys\n"
+        "from unittest.mock import patch\n"
+        "from select_to_speech import entrypoint\n"
+        "with patch('select_to_speech.daemon_control.stop_daemon', return_value=0):\n"
+        "    entrypoint.dispatch(['--stop'])\n"
+        "heavy = [m for m in ('lingua', 'sherpa_onnx', 'select_to_speech.main', 'fastapi') if m in sys.modules]\n"
+        "sys.exit(1 if heavy else 0)\n"
+    )
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
 def test_help_does_not_start_daemon(capsys):
     with patch("select_to_speech.main.main") as daemon:
         assert entrypoint.dispatch(["--help"]) == 0

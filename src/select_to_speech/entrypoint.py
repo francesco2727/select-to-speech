@@ -15,6 +15,7 @@ Commands:
   --check            Run system dependency check (--lang en|it|fr|es)
   --audio-devices    List available audio output devices
   --download         Download Kokoro TTS model files (--model <id>)
+  --stop             Stop the running daemon and wait for it to exit
   -h, --help         Show this help message and exit
 """
 
@@ -41,6 +42,11 @@ def dispatch(argv: list[str] | None = None) -> int:
 
         download_kokoro_cli(args)
         return 0
+
+    if "--stop" in args:
+        from select_to_speech.daemon_control import stop_daemon
+
+        return stop_daemon()
 
     if "-h" in args or "--help" in args:
         print(USAGE, end="")

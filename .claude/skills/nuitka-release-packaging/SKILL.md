@@ -1,6 +1,6 @@
 ---
 name: nuitka-release-packaging
-description: Load this skill when adding or removing Python dependencies in pyproject.toml, modifying the CLI entry point (entrypoint.py, main.py), editing the release workflow (.github/workflows/release.yml), the native packages (packaging/: nfpm.yaml, build-*.sh, test-packages.sh, .desktop files), or the install scripts (install.sh, install-local.sh, uninstall.sh).
+description: Load this skill when adding or removing Python dependencies in pyproject.toml, modifying the CLI entry point (entrypoint.py, main.py), editing the release workflow (.github/workflows/release.yml), the native packages (packaging/: nfpm.yaml, build-*.sh, test-packages.sh, .desktop files), the Windows installer (packaging/windows/: build-*.ps1, installer.iss, test-installer.ps1), or the install scripts (install.sh, install-local.sh, uninstall.sh, install-local.ps1, uninstall.ps1).
 ---
 
 # Nuitka Build, Native Packages (.deb/.rpm/Arch), and Release CI
@@ -69,7 +69,7 @@ Libraries loaded from the system (everything else is bundled) are declared per f
 
 ## 5. CLI entry point
 
-The binary is compiled from `src/select_to_speech/entrypoint.py`; `dispatch(argv)` is also the `select-to-speech` console script. Subcommands are **flags only** (`--check`, `--audio-devices`, `--download`); there are no `argv[0]`/symlink aliases. Each branch imports only what it needs (`--check` must not import lingua/sherpa: `tests/test_entrypoint.py`) and passes its remaining `argv` explicitly to the subcommand function. To add a subcommand: add the branch and help line in `entrypoint.py`, a test in `tests/test_entrypoint.py`, the README "Command line" section, and (if it is a cheap smoke check) the CI/`test-packages.sh` checks.
+The binary is compiled from `src/select_to_speech/entrypoint.py`; `dispatch(argv)` is also the `select-to-speech` console script. Subcommands are **flags only** (`--check`, `--audio-devices`, `--download`, `--stop`); there are no `argv[0]`/symlink aliases. Each branch imports only what it needs (`--check` must not import lingua/sherpa: `tests/test_entrypoint.py`) and passes its remaining `argv` explicitly to the subcommand function. To add a subcommand: add the branch and help line in `entrypoint.py`, a test in `tests/test_entrypoint.py`, the README "Command line" section, and (if it is a cheap smoke check) the CI/`test-packages.sh` checks.
 
 ## 6. Flutter bundle
 
@@ -91,3 +91,32 @@ If `BINARY_NAME` changes, update: `packaging/nfpm.yaml` (bundle path, `/usr/bin`
 - `install-local.sh`: development install from the repo (`.venv` backend + locally built bundle, `~/.local/bin/select-to-speech-gui` symlink, desktop + autostart entries in `~/.local`/`~/.config`). Reuses the files in `packaging/` with `/usr/bin/` rewritten to `~/.local/bin/`.
 - `uninstall.sh`: removes per-user installs only (legacy <= v0.5 layout with its systemd user service, the dev install, onefile caches). Also removes the old `select-to-speech.{png,svg}` icons from `~/.local/share/icons/hicolor/*/apps/`. Never touches the native package. `--purge` also removes config/voices/logs.
 - Autostart is XDG autostart, not a systemd user service; do not reintroduce one (a unit in `~/.config/systemd/user` would also shadow the package's files).
+
+## 9. Windows installer (`packaging/windows/`)
+
+Windows ships as one per-user Inno Setup installer, `select-to-speech-<version>-setup.exe` (x64 only, not code-signed), built from the same two directories:
+
+```
+%LOCALAPPDATA%\Programs\Select to Speech\backend\   Nuitka --standalone (dist\backend, select-to-speech.exe)
+%LOCALAPPDATA%\Programs\Select to Speech\gui\       Flutter bundle      (dist\gui, select-to-speech-gui.exe)
+```
+
+| Script | Output |
+|---|---|
+| `packaging/windows/build-lingua.ps1` | slim lingua wheel installed into the `.venv` |
+| `packaging/windows/build-backend.ps1 [-Version]` | `dist\backend\` |
+| `packaging/windows/build-gui.ps1 [-Version]` | `dist\gui\` (+ `build\gui-symbols\`) |
+| `packaging/windows/build-installer.ps1 [-Version]` | `dist\installer\select-to-speech-<version>-setup.exe` |
+| `packaging/windows/test-installer.ps1` | silent install, `--help`, `--check`, daemon with token, `--stop`, GUI, uninstall with the app running |
+
+- CI: job `build-windows` on **`windows-2022`** (pinned, do not move to `windows-latest`); the `release` job adds the installer to the release and appends its hash to `SHA256SUMS`.
+- **One source for shared values**: the scripts read `NUITKA_VERSION`, `LINGUA_*`, `MATURIN_VERSION` and `LANGUAGES=(...)` from the Linux `.sh` scripts (`Get-ShellVariable` in `common.ps1`); do not repeat them in the `.ps1` files. `tests/test_packaging.py` checks that the variables they read exist.
+- **Nuitka flags** are a separate list in `build-backend.ps1`: when a dependency changes, update both lists. Windows has no `Xlib`/`pulsectl`/`pynput` and adds `pycaw`, `comtypes`, `psutil` (a pycaw dependency) and `PIL`. `--windows-console-mode=attach` keeps the daemon from opening a console window when the GUI starts it, while `--check`/`--help` still print in a terminal.
+- **comtypes wrappers**: comtypes generates a Python module per COM type library on first use (`comtypes.gen`, for SAPI). The compiled program cannot do that, so `build-backend.ps1` creates the SAPI objects once before compiling and `--include-package=comtypes` compiles the generated modules. A new `comtypes.client.CreateObject`/`GetModule` on another library must be added to that step.
+- **Visual C++ runtime**: Flutter does not bundle `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`; `build-gui.ps1` copies them from the Visual Studio redistributable folder next to the executable. Keep this step, a fresh Windows does not have them.
+- **PowerShell**: the scripts must run in Windows PowerShell 5.1 (local) and PowerShell 7 (CI): ASCII only, no `&&`/ternary, run programs through `Invoke-Native` (stops on a non-zero exit code), no double quotes inside arguments passed to programs (5.1 drops them).
+- **`installer.iss`** is UTF-8 **with BOM** (Inno Setup needs it for the accented messages). Never change `AppId`: it identifies the app for upgrades and uninstallation, and `test-installer.ps1`, `install-local.ps1` look for the same key.
+- **Closing the app** before an upgrade or uninstallation is done in `[Code]` (`StopApp`): the GUI is killed first (it restarts the daemon when the daemon exits), then the daemon is asked to exit with `select-to-speech.exe --stop` so that ducked volumes are restored, then killed if still there. `--stop` (`daemon_control.py`) must stay free of heavy imports.
+- Autostart is the `HKCU\...\Run` value `Select to Speech` (`--background`), an installer task ticked by default. Settings, voices and logs in `%LOCALAPPDATA%\select-to-speech` are kept on uninstallation unless the user agrees or `/PURGE` is passed.
+- Builds cannot run from a `\\wsl.localhost` path: use a clone or a copy on a Windows disk.
+- `install-local.ps1` / `uninstall.ps1` are the development install on Windows ("Select to Speech (dev)" shortcut and Run value).
