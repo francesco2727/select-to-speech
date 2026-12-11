@@ -16,6 +16,13 @@ from pydantic import BaseModel
 import uvicorn
 
 from select_to_speech.main import SelectToSpeechApp
+from select_to_speech.daemon_control import (
+    IPC_INFO_NAME,
+    IPC_SOCKET_NAME,
+    TCP_HOST,
+    TOKEN_HEADER,
+    read_ipc_info,
+)
 from select_to_speech.config import (
     load_config,
     save_config,
@@ -37,10 +44,8 @@ _server: Optional[uvicorn.Server] = None
 # 127.0.0.1 instead. A TCP port can be reached by any local process and by web
 # pages in a browser, so every request must carry a random per-run token and the
 # exact Host header; both are published to the GUI in a per-user file.
-IPC_SOCKET_NAME = "ipc.sock"
-IPC_INFO_NAME = "ipc.json"
-TCP_HOST = "127.0.0.1"
-TOKEN_HEADER = "X-STS-Token"
+# The names of the files and of the header are in daemon_control.py, shared with
+# `select-to-speech --stop`, which must not import this module (it loads the engines).
 
 
 class _TcpAuth(NamedTuple):
@@ -566,22 +571,6 @@ def is_server_running(socket_path: str) -> bool:
         return False
     finally:
         sock.close()
-
-
-def read_ipc_info(info_path: Path) -> Optional[dict]:
-    """Return the published TCP connection details, or None if absent or malformed."""
-    try:
-        with open(info_path, encoding="utf-8") as f:
-            info = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if (
-        isinstance(info, dict)
-        and isinstance(info.get("port"), int)
-        and isinstance(info.get("token"), str)
-    ):
-        return info
-    return None
 
 
 def _write_ipc_info(info_path: Path, info: dict) -> None:

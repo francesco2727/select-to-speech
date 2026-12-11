@@ -4,7 +4,7 @@ Welcome! If you are an AI agent working on this project, please read this guide 
 
 ## Project Overview
 
-**Select-to-Speech** is a text-to-speech application that reads selected text aloud using a keyboard shortcut. It is Wayland-native on Linux, and a Windows 10/11 port is in progress (the daemon works there; GUI, packaging and installer are not done yet). It supports automatic language detection and speaks offline with the Kokoro or Piper ONNX engines, or on Windows with the voices installed in the system.
+**Select-to-Speech** is a text-to-speech application that reads selected text aloud using a keyboard shortcut. It is Wayland-native on Linux, and runs on Windows 10/11 as well, where it ships as a per-user installer. It supports automatic language detection and speaks offline with the Kokoro or Piper ONNX engines, or on Windows with the voices installed in the system.
 
 ### Architecture
 The project is split into two main components:
@@ -14,6 +14,7 @@ The project is split into two main components:
    - Uses FastAPI for IPC with the GUI: over a Unix Domain Socket on Linux, over loopback TCP with a per-run token on Windows.
    - Responsible for hotkey listening, clipboard/OCR capture, language detection, TTS synthesis (Sherpa-ONNX Kokoro/Piper, Windows voices), and audio playback.
    - Everything Windows-specific lives in the `src/select_to_speech/windows/` subpackage.
+   - Built with Nuitka (`--standalone`) and shipped as native packages on Linux (`packaging/`) and as an Inno Setup installer on Windows (`packaging/windows/`).
 
 2. **Frontend / GUI (Flutter)**:
    - Located in the `src/ui/` directory.

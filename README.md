@@ -1,6 +1,6 @@
 # Select-to-Speech
 
-Designed specifically for people with visual impairments, reading difficulties, or anyone requiring effortless audio feedback, Select-to-Speech is a Wayland-native text-to-speech application for Linux that reads selected text aloud using a simple keyboard shortcut. It supports multilingual automatic language detection and streaming audio playback with natural voices.
+Designed specifically for people with visual impairments, reading difficulties, or anyone requiring effortless audio feedback, Select-to-Speech is a text-to-speech application for Linux (Wayland-native) and Windows 10/11 that reads selected text aloud using a simple keyboard shortcut. It supports multilingual automatic language detection and streaming audio playback with natural voices.
 
 ## Features
 
@@ -19,7 +19,8 @@ Designed specifically for people with visual impairments, reading difficulties, 
 
 Select-to-Speech ships as a native package for **Arch Linux**, **Debian/Ubuntu** and **Fedora**
 (x86_64; Debian 12 / Ubuntu 22.04 or newer). The package manager installs the required system
-dependencies, and updates/removal go through it as well.
+dependencies, and updates/removal go through it as well. For Windows there is an installer:
+see [Windows](#windows).
 
 ### Quick install
 
@@ -121,12 +122,83 @@ select-to-speech --check
 
 ---
 
+## Windows
+
+Windows 10 and 11, 64-bit (Intel/AMD; Windows 11 on ARM runs the same build through its x64
+emulation, which has not been tried on a real device).
+
+### Install
+
+Download `select-to-speech-<version>-setup.exe` from the
+[releases page](https://github.com/francesco2727/select-to-speech/releases/latest) and run it.
+It installs for the current user only, in `%LOCALAPPDATA%\Programs\Select to Speech`, and does
+not ask for administrator rights. The installer can start the app when you sign in (an option
+during setup) and adds **Select to Speech** to the Start menu; the app then lives in the
+notification area.
+
+The installer is not signed, so Windows shows the "Windows protected your PC" (SmartScreen)
+warning: choose **More info → Run anyway**. You can check the download against `SHA256SUMS` on
+the releases page:
+
+```powershell
+Get-FileHash .\select-to-speech-*-setup.exe -Algorithm SHA256
+```
+
+To update, run the newer installer: it closes the running app and replaces it. To remove the
+app use **Settings → Apps → Installed apps**; the uninstaller asks whether to delete settings,
+downloaded voices and logs too (they are kept by default).
+
+### Voices
+
+Out of the box the app speaks with the voices installed in Windows, with nothing to download.
+Add voices for other languages in **Settings → Time & language → Speech**. Their quality is
+lower than Kokoro's and Piper's, which are available on Windows too: pick the engine in
+**Settings → Voice** of the app. The "natural" voices of Narrator cannot be used by other apps.
+
+### Shortcuts
+
+The same as on Linux: `Alt + Esc` reads the selection, `Alt + R` reads a screen region,
+`Alt + W` pauses and `Alt + S` stops. On Windows a registered shortcut is taken away from every
+other application, so pause and stop are held only while something is being read; a shortcut
+that another program already holds is reported in the Keyboard tab of the settings.
+
+The selected text is read by sending the copy shortcut to the application in front; the
+clipboard is put back as it was afterwards.
+
+### Screen text recognition (OCR)
+
+`Alt + R` opens the Windows snipping overlay to choose the region and needs
+[Tesseract](https://github.com/UB-Mannheim/tesseract/wiki):
+
+```powershell
+winget install -e --id UB-Mannheim.TesseractOCR
+```
+
+Its installer lets you choose additional languages. Tesseract does not need to be on `PATH`.
+
+### Files and command line
+
+| | |
+|---|---|
+| Settings | `%LOCALAPPDATA%\select-to-speech\config\config.yaml` |
+| Downloaded voices | `%LOCALAPPDATA%\select-to-speech\data\` |
+| Log | `%LOCALAPPDATA%\select-to-speech\state\app.log` |
+
+The command line program is not added to `PATH`:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Select to Speech\backend\select-to-speech.exe" --check
+```
+
+---
+
 ## Command line
 
 ```bash
 select-to-speech --check            # check system dependencies, voice models and old installs
 select-to-speech --audio-devices    # list audio output devices (to find device_id)
 select-to-speech --download         # download the Kokoro voice model
+select-to-speech --stop             # stop the running daemon and wait for it to exit
 select-to-speech-gui --settings     # open the settings window
 ```
 
@@ -149,6 +221,14 @@ autostart entries and starts it. The GUI runs the backend from the repository's 
 changes only need an app restart (quit from the tray, then relaunch); Dart changes need
 `./install-local.sh` again. `./uninstall.sh` removes the development install.
 
+On Windows the equivalent is `install-local.ps1` (`uninstall.ps1` removes it), from a clone on a
+Windows disk, with uv, the [Flutter SDK](https://docs.flutter.dev/get-started/install/windows/desktop)
+and the Visual Studio C++ build tools installed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install-local.ps1
+```
+
 Useful commands:
 
 ```bash
@@ -170,6 +250,24 @@ packaging/build-gui.sh                              # Flutter bundle -> dist/gui
 packaging/build-packages.sh                         # nfpm -> dist/packages/*.{deb,rpm,pkg.tar.zst}
 packaging/test-packages.sh                          # install + smoke test in distro containers (docker)
 ```
+
+### Building the Windows installer
+
+The `build-windows` job of the same workflow runs on `windows-2022`. Locally it needs the Rust
+toolchain (for the slim lingua), the Visual Studio C++ build tools, Flutter and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) (6.3 or newer):
+
+```powershell
+uv sync --frozen --no-dev --no-editable
+packaging\windows\build-lingua.ps1      # slim lingua, same languages as packaging/build-lingua.sh
+packaging\windows\build-backend.ps1     # Nuitka standalone -> dist\backend\
+packaging\windows\build-gui.ps1         # Flutter bundle -> dist\gui\
+packaging\windows\build-installer.ps1   # Inno Setup -> dist\installer\select-to-speech-<version>-setup.exe
+packaging\windows\test-installer.ps1    # silent install, smoke test, uninstall
+```
+
+`test-installer.ps1` installs for the current user and removes the app again, so it refuses to
+run when Select to Speech is already installed or running. The installer is not code-signed.
 
 ---
 
