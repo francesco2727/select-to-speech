@@ -233,3 +233,62 @@ def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
     monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
 
     assert get_hardware_info()["cpu_model"] == "Fake CPU 9000"
+
+
+@pytest.mark.parametrize(
+    ("command", "header", "expected"),
+    [
+        (
+            "apt-get",
+            "INSTALLATION INSTRUCTIONS (DEBIAN / UBUNTU)",
+            [
+                "sudo apt install wl-clipboard",
+                "sudo apt install grim kde-spectacle libpulse0 slurp "
+                "tesseract-ocr tesseract-ocr-eng tesseract-ocr-ita",
+                "(packages: tesseract-ocr-ita tesseract-ocr-eng)",
+            ],
+        ),
+        (
+            "dnf",
+            "INSTALLATION INSTRUCTIONS (FEDORA)",
+            [
+                "sudo dnf install wl-clipboard",
+                "sudo dnf install grim pulseaudio-libs slurp spectacle "
+                "tesseract tesseract-langpack-eng tesseract-langpack-ita",
+            ],
+        ),
+        (
+            "pacman",
+            "INSTALLATION INSTRUCTIONS (ARCH LINUX)",
+            [
+                "sudo pacman -S wl-clipboard",
+                "sudo pacman -S grim libpulse slurp spectacle "
+                "tesseract tesseract-data-eng tesseract-data-ita",
+            ],
+        ),
+    ],
+)
+def test_linux_install_hints_follow_the_package_manager(
+    monkeypatch, caplog, command, header, expected
+):
+    """The hints name the packages and the command of the distribution in use."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    caplog.set_level(logging.INFO)
+
+    def which(name, *args, **kwargs):
+        return f"/usr/bin/{name}" if name == command else None
+
+    with (
+        patch("select_to_speech.system_check.shutil.which", side_effect=which),
+        patch("select_to_speech.system_check._check_portaudio", return_value=True),
+        patch("select_to_speech.system_check._check_pulseaudio", return_value=False),
+        patch("select_to_speech.ocr_engine.find_tesseract", return_value=None),
+    ):
+        assert check_system_dependencies(lang="en") is False
+
+    out = caplog.text
+    assert header in out
+    for line in expected:
+        assert line in out
+    if command != "pacman":
+        assert "pacman" not in out

@@ -27,7 +27,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "req_audio_header": "\n--- Audio System & TTS Models (Required for speech playback) ---",
         "opt_audio_header": "\n--- Audio Server & Volume Management (Optional) ---",
         "opt_ocr_header": "\n--- Optional Dependencies: Screen Text Recognition (OCR - Alt+R) ---",
-        "install_header": "INSTALLATION INSTRUCTIONS (ARCH LINUX)",
+        "install_header": "INSTALLATION INSTRUCTIONS ({distro})",
         "purpose_label": "Why needed:",
         "missing_req_tag": "[MISSING - REQUIRED]",
         "missing_opt_tag": "[MISSING - OPTIONAL]",
@@ -69,7 +69,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "req_audio_header": "\n--- Sistema Audio & Modelli TTS (Richiesti per la riproduzione vocale) ---",
         "opt_audio_header": "\n--- Server Audio & Gestione Volume (Opzionale) ---",
         "opt_ocr_header": "\n--- Dipendenze Opzionali: Riconoscimento Testo da Schermo (OCR - Alt+R) ---",
-        "install_header": "ISTRUZIONI PER L'INSTALLAZIONE (ARCH LINUX)",
+        "install_header": "ISTRUZIONI PER L'INSTALLAZIONE ({distro})",
         "purpose_label": "A cosa serve:",
         "missing_req_tag": "[MANCANTE - RICHIESTO]",
         "missing_opt_tag": "[MANCANTE - OPZIONALE]",
@@ -111,7 +111,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "req_audio_header": "\n--- Système Audio & Modèles TTS (Requis pour la synthèse vocale) ---",
         "opt_audio_header": "\n--- Serveur Audio & Gestion du Volume (Optionnel) ---",
         "opt_ocr_header": "\n--- Dépendances Optionnelles : Reconnaissance de texte à l'écran (OCR - Alt+R) ---",
-        "install_header": "INSTRUCTIONS D'INSTALLATION (ARCH LINUX)",
+        "install_header": "INSTRUCTIONS D'INSTALLATION ({distro})",
         "purpose_label": "À quoi ça sert :",
         "missing_req_tag": "[MANQUANT - REQUIS]",
         "missing_opt_tag": "[MANQUANT - OPTIONNEL]",
@@ -153,7 +153,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "req_audio_header": "\n--- Sistema de Audio y Modelos TTS (Requeridos para la reproducción de voz) ---",
         "opt_audio_header": "\n--- Servidor de Audio y Gestión de Volumen (Opcional) ---",
         "opt_ocr_header": "\n--- Dependencias Opcionales: Reconocimiento de texto en pantalla (OCR - Alt+R) ---",
-        "install_header": "INSTRUCCIONES DE INSTALACIÓN (ARCH LINUX)",
+        "install_header": "INSTRUCCIONES DE INSTALACIÓN ({distro})",
         "purpose_label": "Para qué sirve:",
         "missing_req_tag": "[FALTANTE - REQUERIDO]",
         "missing_opt_tag": "[FALTANTE - OPCIONAL]",
@@ -289,11 +289,60 @@ def _pkgs_note(msg: dict[str, str], packages: str) -> str:
     return f"({msg['packages_label']} {packages}) " if packages else ""
 
 
-def _install_commands(packages: list[str], is_windows: bool) -> list[str]:
-    """Shell commands that install ``packages`` with the platform's package manager."""
-    if is_windows:
+# The check names packages as Arch does; these are the names that differ elsewhere
+# (the same ones as in packaging/nfpm.yaml and in the README).
+_PACKAGE_NAMES = {
+    "apt": {
+        "portaudio": "libportaudio2",
+        "libpulse": "libpulse0",
+        "tesseract": "tesseract-ocr",
+        "tesseract-data-ita": "tesseract-ocr-ita",
+        "tesseract-data-eng": "tesseract-ocr-eng",
+        "spectacle": "kde-spectacle",
+    },
+    "dnf": {
+        "libpulse": "pulseaudio-libs",
+        "tesseract-data-ita": "tesseract-langpack-ita",
+        "tesseract-data-eng": "tesseract-langpack-eng",
+    },
+}
+_DISTRO_LABELS = {
+    "pacman": "ARCH LINUX",
+    "apt": "DEBIAN / UBUNTU",
+    "dnf": "FEDORA",
+}
+_INSTALL_PREFIX = {
+    "pacman": "sudo pacman -S",
+    "apt": "sudo apt install",
+    "dnf": "sudo dnf install",
+}
+
+
+def _package_manager() -> str:
+    """The package manager the hints are written for: ``winget``, ``pacman``, ``apt`` or ``dnf``.
+
+    On Linux it is found as install.sh does, by the command that is installed;
+    with none of the three the Arch names are shown.
+    """
+    if sys.platform == "win32":
+        return "winget"
+    for manager, command in (("pacman", "pacman"), ("apt", "apt-get"), ("dnf", "dnf")):
+        if shutil.which(command):
+            return manager
+    return "pacman"
+
+
+def _distro_packages(packages: str, manager: str) -> str:
+    """Translate space-separated Arch package names to those of ``manager``."""
+    names = _PACKAGE_NAMES.get(manager, {})
+    return " ".join(names.get(name, name) for name in packages.split())
+
+
+def _install_commands(packages: list[str], manager: str) -> list[str]:
+    """Shell commands that install ``packages`` with ``manager``."""
+    if manager == "winget":
         return [f"winget install -e --id {pkg}" for pkg in packages]
-    return [f"sudo pacman -S {' '.join(packages)}"]
+    return [f"{_INSTALL_PREFIX[manager]} {' '.join(packages)}"]
 
 
 LEGACY_UNINSTALL_URL = (
@@ -333,6 +382,10 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     lang_code = _detect_language(lang)
     msg = _CHECK_MESSAGES[lang_code]
     is_windows = sys.platform == "win32"
+    manager = _package_manager()
+
+    def pkg(names: str) -> str:
+        return _distro_packages(names, manager)
 
     logger.info("\n==================================================================")
     logger.info(f"           {msg['title']}")
@@ -372,10 +425,10 @@ def check_system_dependencies(lang: str | None = None) -> bool:
         logger.info(f"    └─ {msg['purpose_label']} {desc_portaudio}")
     else:
         logger.error(
-            f"  ✗ portaudio ({msg['package_label']} portaudio) {msg['missing_req_tag']}"
+            f"  ✗ portaudio ({msg['package_label']} {pkg('portaudio')}) {msg['missing_req_tag']}"
         )
         logger.error(f"    └─ {msg['purpose_label']} {desc_portaudio}")
-        missing_required.append(("portaudio", "portaudio", desc_portaudio))
+        missing_required.append(("portaudio", pkg("portaudio"), desc_portaudio))
 
     # voices installed in Windows (the default engine there)
     if is_windows:
@@ -427,19 +480,19 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             logger.info(f"    └─ {msg['purpose_label']} {desc_pulse}")
         else:
             logger.warning(
-                f"  ⚠ libpulse ({msg['package_label']} libpulse) {msg['missing_opt_tag']}"
+                f"  ⚠ libpulse ({msg['package_label']} {pkg('libpulse')}) {msg['missing_opt_tag']}"
             )
             logger.warning(f"    └─ {msg['purpose_label']} {desc_pulse}")
-            missing_optional.append(("libpulse", "libpulse", desc_pulse))
+            missing_optional.append(("libpulse", pkg("libpulse"), desc_pulse))
 
     # 4. Optional OCR & Screen Capture Dependencies
     logger.info(msg["opt_ocr_header"])
 
     # tesseract binary
     desc_tess = msg["desc_tess"]
-    tess_pkg = _WINGET_TESSERACT if is_windows else "tesseract"
+    tess_pkg = _WINGET_TESSERACT if is_windows else pkg("tesseract")
     # On Windows the language data comes with the Tesseract installer itself
-    tess_lang_pkgs = "" if is_windows else "tesseract-data-ita tesseract-data-eng"
+    tess_lang_pkgs = "" if is_windows else pkg("tesseract-data-ita tesseract-data-eng")
     from .ocr_engine import find_tesseract, run_tesseract
 
     has_tess = find_tesseract() is not None
@@ -512,20 +565,20 @@ def check_system_dependencies(lang: str | None = None) -> bool:
         desc_slurp_grim = msg["desc_slurp_grim"]
 
         if has_spectacle:
-            logger.info(f"  ✓ spectacle ({msg['package_label']} spectacle)")
+            logger.info(f"  ✓ spectacle ({msg['package_label']} {pkg('spectacle')})")
             logger.info(f"    └─ {msg['purpose_label']} {desc_spectacle}")
         elif has_grim_slurp:
             logger.info(f"  ✓ slurp & grim ({msg['packages_label']} slurp grim)")
             logger.info(f"    └─ {msg['purpose_label']} {desc_slurp_grim}")
         else:
             logger.warning(
-                f"  ⚠ spectacle (slurp + grim) ({msg['packages_label']} spectacle slurp grim) {msg['missing_opt_tag']}"
+                f"  ⚠ spectacle (slurp + grim) ({msg['packages_label']} {pkg('spectacle slurp grim')}) {msg['missing_opt_tag']}"
             )
             logger.warning(f"    └─ {msg['purpose_label']} {msg['desc_ocr_missing']}")
             missing_optional.append(
                 (
                     "spectacle (slurp+grim)",
-                    "spectacle slurp grim",
+                    pkg("spectacle slurp grim"),
                     msg["desc_ocr_missing_summary"],
                 )
             )
@@ -535,8 +588,11 @@ def check_system_dependencies(lang: str | None = None) -> bool:
         logger.info(
             "\n=================================================================="
         )
-        header_key = "install_header_win" if is_windows else "install_header"
-        logger.info(f"           {msg[header_key]}")
+        if is_windows:
+            header = msg["install_header_win"]
+        else:
+            header = msg["install_header"].format(distro=_DISTRO_LABELS[manager])
+        logger.info(f"           {header}")
         logger.info(
             "=================================================================="
         )
@@ -548,7 +604,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
                 logger.error(f"  • {cmd} ({pkg})")
                 logger.error(f"    └─ {msg['purpose_label']} {desc}")
             logger.error(f"\n  {msg['req_cmd_hint']}")
-            for line in _install_commands(req_pkgs, is_windows):
+            for line in _install_commands(req_pkgs, manager):
                 logger.error(f"     {line}")
 
         if missing_models:
@@ -568,7 +624,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
                 logger.warning(f"    └─ {msg['purpose_label']} {desc}")
             if all_opt:
                 logger.warning(f"\n  {msg['opt_cmd_hint']}")
-                for line in _install_commands(all_opt, is_windows):
+                for line in _install_commands(all_opt, manager):
                     logger.warning(f"     {line}")
             if is_windows and any(not pkg for _, pkg, _ in missing_optional):
                 logger.warning(f"\n  👉 {msg['win_langs_hint']}")
