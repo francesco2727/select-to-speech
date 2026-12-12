@@ -102,6 +102,10 @@ try {
     Assert-That $refused 'request without token refused'
     $status = Invoke-WebRequest -UseBasicParsing $url -Headers @{ 'X-STS-Token' = $ipc.token }
     Assert-That ($status.StatusCode -eq 200) 'request with token answered'
+    # The default engine speaks with the voices of Windows, reached through COM:
+    # the compiled program must find them (the runner has the English ones)
+    $voices = Invoke-RestMethod "http://127.0.0.1:$($ipc.port)/voices?engine=windows" -Headers @{ 'X-STS-Token' = $ipc.token }
+    Assert-That (@($voices.PSObject.Properties).Count -gt 0) 'daemon lists the voices installed in Windows'
     $stop = Invoke-Captured $backend '--stop'
     Assert-That ($stop.ExitCode -eq 0 -and $daemon.HasExited) '--stop ends the daemon'
     Assert-That (-not (Test-Path $ipcFile)) 'daemon removes its connection file'

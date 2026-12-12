@@ -21,18 +21,6 @@ $buildDir = Join-Path $Root 'build\nuitka'
 Set-Location $Root
 Install-PythonPackage $Python "nuitka==$nuitkaVersion" ordered-set zstandard
 
-# comtypes writes a Python wrapper for each COM type library the first time it is
-# used (SAPI, for the Windows voices). The compiled program can neither write
-# them next to itself nor compile them, so they are generated now, inside the
-# comtypes package, and Nuitka compiles them with it.
-# (single quotes only in the Python code: Windows PowerShell drops the double ones)
-Invoke-Native $Python -c @'
-import comtypes.client
-for progid in ('SAPI.SpVoice', 'SAPI.SpMemoryStream', 'SAPI.SpAudioFormat', 'SAPI.SpObjectTokenCategory'):
-    comtypes.client.CreateObject(progid)
-import comtypes.gen.SpeechLib
-'@
-
 $nuitkaFlags = @(
     '--standalone'
     '--lto=yes'
