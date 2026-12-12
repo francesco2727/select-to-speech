@@ -171,11 +171,24 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.0 # no floating major tags since v8
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          flutter-version: '3.50.0'
-          cache: true
+        # Not subosito/flutter-action: its setup script needs `unzip`, which the
+        # bash of this image does not have. tar.exe (bsdtar) ships with Windows
+        # and reads zip archives.
+        env:
+          FLUTTER_VERSION: '3.50.0' # same as the build-gui job
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "could not extract $zip" }
+          Remove-Item $zip
+          $bin = Join-Path $env:RUNNER_TEMP 'flutter\bin'
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & "$bin\flutter.bat" --version
+          if ($LASTEXITCODE -ne 0) { throw "flutter does not start" }
 
       - name: Cache slim lingua build
         uses: actions/cache@v6
