@@ -28,7 +28,12 @@ void main() {
     expect(find.text('ALT'), findsOneWidget);
     expect(find.text('ESC'), findsOneWidget);
 
-    await tester.tap(find.byType(ShortcutRecorderWidget));
+    // The widget is a column as tall as the page: its centre is below the
+    // field, so the tap goes to the field itself.
+    await tester.tap(find.descendant(
+      of: find.byType(ShortcutRecorderWidget),
+      matching: find.byType(InkWell),
+    ));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Press a key...'), findsOneWidget);
 
