@@ -90,7 +90,7 @@ try {
     $check = Invoke-Captured $backend '--check', '--lang', 'en'
     Write-Host $check.Output
     # The exit code depends on the machine (voices, Tesseract): only a crash fails
-    Assert-That ($check.Output -match 'Python' -and $check.Output -notmatch 'Traceback') '--check runs'
+    Assert-That ($check.Output -match 'SELECT-TO-SPEECH' -and $check.Output -notmatch 'Traceback') '--check runs'
 
     # --- Daemon ------------------------------------------------------------------
     $daemon = Start-Process $backend -PassThru -WindowStyle Hidden

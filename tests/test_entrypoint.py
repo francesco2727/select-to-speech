@@ -1,3 +1,4 @@
+import io
 import subprocess
 import sys
 from unittest.mock import patch
@@ -76,3 +77,39 @@ def test_check_does_not_import_heavy_modules():
         "sys.exit(1 if heavy else 0)\n"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_windows_output_survives_characters_missing_from_the_code_page(monkeypatch):
+    """Redirected output on Windows uses the system code page, without ✓ or 👉."""
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+
+    def check(argv=None):
+        print("✓ 👉 perché")
+        return 0
+
+    with patch("select_to_speech.system_check.main_check", side_effect=check):
+        assert entrypoint.dispatch(["--check"]) == 0
+    out.flush()
+    assert out.buffer.getvalue().decode("cp1252").strip() == "? ? perché"
+
+
+def test_windows_without_output_streams(monkeypatch):
+    """Started without a console (by the GUI), a Windows program may have no streams."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    with patch("select_to_speech.daemon_control.stop_daemon", return_value=0):
+        assert entrypoint.dispatch(["--stop"]) == 0
+
+
+def test_linux_output_streams_are_left_alone(monkeypatch):
+    out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "stdout", out)
+    with patch("select_to_speech.system_check.main_check", return_value=0):
+        entrypoint.dispatch(["--check"])
+    assert out.errors == "strict"
