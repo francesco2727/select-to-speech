@@ -20,9 +20,25 @@ Commands:
 """
 
 
+def _never_fail_on_output_encoding() -> None:
+    """Replace the characters that the output encoding of Windows cannot write.
+
+    Written to a pipe or a file (not to a console), the output is encoded with
+    the system code page, which lacks the symbols used by ``--check`` and by
+    the log: every such line raised ``UnicodeEncodeError`` instead of being
+    written.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
 def dispatch(argv: list[str] | None = None) -> int:
     """Run the subcommand selected by ``argv`` (defaults to ``sys.argv[1:]``)."""
     args = list(sys.argv[1:] if argv is None else argv)
+    if sys.platform == "win32":
+        _never_fail_on_output_encoding()
 
     if "--check" in args:
         args.remove("--check")
