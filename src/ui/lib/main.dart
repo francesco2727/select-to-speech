@@ -518,6 +518,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   List<Map<String, dynamic>> installedModels = [];
   List<String> ocrLanguages = [];
   bool ocrInstalled = true;
+
+  /// Shortcuts the backend could not register: action (`play`, `pause`, `stop`,
+  /// `ocr`) -> reason (`in_use`, `unsupported`, `error`). Only Windows reports any.
+  Map<String, String> hotkeyErrors = {};
   List<Map<String, dynamic>> availableModels = [];
   Map<String, dynamic>? hardwareInfo;
 
@@ -574,6 +578,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Pause/Resume Key (e.g. w)',
       'stop_key': 'Stop Key (e.g. s)',
       'ocr_key': 'OCR Key',
+      'hotkey_in_use':
+          'Already used by Windows or another program: the shortcut does not work. Choose another key, or close that program.',
+      'hotkey_unsupported':
+          'This key cannot be used as a shortcut. Choose another one.',
+      'hotkey_error':
+          'The shortcut could not be registered, so it does not work. Choose another key.',
       'general_settings': 'General Settings',
       'appearance': 'Appearance',
       'performance': 'Performance',
@@ -682,6 +692,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Tasto Pausa/Riprendi (es. w)',
       'stop_key': 'Tasto Interrompi (es. s)',
       'ocr_key': 'Tasto OCR',
+      'hotkey_in_use':
+          'Già usata da Windows o da un altro programma: la scorciatoia non funziona. Scegli un altro tasto, oppure chiudi quel programma.',
+      'hotkey_unsupported':
+          'Questo tasto non può essere usato come scorciatoia. Scegline un altro.',
+      'hotkey_error':
+          'Non è stato possibile registrare la scorciatoia, che quindi non funziona. Scegli un altro tasto.',
       'general_settings': 'Impostazioni Generali',
       'appearance': 'Aspetto',
       'performance': 'Prestazioni',
@@ -790,6 +806,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Tecla Pausa/Reanudar (ej. w)',
       'stop_key': 'Tecla Detener (ej. s)',
       'ocr_key': 'Tecla OCR',
+      'hotkey_in_use':
+          'Ya la usa Windows u otro programa: el atajo no funciona. Elige otra tecla o cierra ese programa.',
+      'hotkey_unsupported':
+          'Esta tecla no se puede usar como atajo. Elige otra.',
+      'hotkey_error':
+          'No se pudo registrar el atajo, por lo que no funciona. Elige otra tecla.',
       'general_settings': 'Ajustes Generales',
       'appearance': 'Apariencia',
       'performance': 'Rendimiento',
@@ -898,6 +920,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Touche Pause/Reprise (ex. w)',
       'stop_key': 'Touche d\'Arrêt (ex. s)',
       'ocr_key': 'Touche OCR',
+      'hotkey_in_use':
+          'Déjà utilisé par Windows ou par un autre programme : le raccourci ne fonctionne pas. Choisissez une autre touche ou fermez ce programme.',
+      'hotkey_unsupported':
+          'Cette touche ne peut pas servir de raccourci. Choisissez-en une autre.',
+      'hotkey_error':
+          'Le raccourci n\'a pas pu être enregistré et ne fonctionne donc pas. Choisissez une autre touche.',
       'general_settings': 'Paramètres Généraux',
       'appearance': 'Apparence',
       'performance': 'Performances',
@@ -1481,6 +1509,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             isLoading = false;
           });
           _updateTrayMenu();
+          _refreshHotkeyErrors();
           return;
         }
       } catch (e) {
@@ -1514,6 +1543,27 @@ class _SettingsScreenState extends State<SettingsScreen>
       }
     } catch (e) {
       debugPrint('Error saving config: $e');
+    }
+    // The backend has registered the shortcuts again by the time it answers
+    await _refreshHotkeyErrors();
+  }
+
+  /// Asks the backend which shortcuts it could not register.
+  Future<void> _refreshHotkeyErrors() async {
+    try {
+      final res = await apiClient.get(Uri.parse('http://localhost/status'));
+      if (res.statusCode != 200 || !mounted) return;
+      final errors = jsonDecode(res.body)['hotkey_errors'];
+      final found = <String, String>{
+        if (errors is Map)
+          for (final entry in errors.entries)
+            entry.key.toString(): entry.value.toString(),
+      };
+      if (found.toString() != hotkeyErrors.toString()) {
+        setState(() => hotkeyErrors = found);
+      }
+    } catch (e) {
+      debugPrint('Error reading the shortcut status: $e');
     }
   }
 
@@ -1599,6 +1649,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             setState(() {
               _selectedIndex = index;
             });
+            // Another program may have taken or released a shortcut meanwhile
+            _refreshHotkeyErrors();
           }
         },
         children: [
@@ -1672,6 +1724,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           setState(() {
             _selectedIndex = index;
           });
+          _refreshHotkeyErrors();
         }
       },
       leading: Padding(
@@ -3111,7 +3164,26 @@ class _SettingsScreenState extends State<SettingsScreen>
           (config![section][key] ?? (key == 'ocr_key' ? 'r' : '')).toString(),
       onChanged: (val) => _updateNestedConfig(section, key, val),
       promptText: t('press_a_key'),
+      errorText: _hotkeyErrorText(key),
     );
+  }
+
+  /// What to tell the user when the shortcut of a keyboard setting is not
+  /// registered, or null when it is.
+  String? _hotkeyErrorText(String key) {
+    const actions = {
+      'trigger_key': 'play',
+      'pause_key': 'pause',
+      'stop_key': 'stop',
+      'ocr_key': 'ocr',
+    };
+    final reason = hotkeyErrors[actions[key]];
+    if (reason == null) return null;
+    return t(switch (reason) {
+      'in_use' => 'hotkey_in_use',
+      'unsupported' => 'hotkey_unsupported',
+      _ => 'hotkey_error',
+    });
   }
 
   Widget _buildSlider({
@@ -3256,6 +3328,9 @@ class ShortcutRecorderWidget extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final String promptText;
 
+  /// Shown under the field when the shortcut is not working.
+  final String? errorText;
+
   const ShortcutRecorderWidget({
     super.key,
     required this.label,
@@ -3263,6 +3338,7 @@ class ShortcutRecorderWidget extends StatefulWidget {
     required this.initialValue,
     required this.onChanged,
     required this.promptText,
+    this.errorText,
   });
 
   @override
@@ -3378,8 +3454,10 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
                     border: Border.all(
                       color: _isListening
                           ? Color.lerp(cs.primary, cs.tertiary, pulse)!
-                          : cs.outlineVariant.withValues(alpha: 0.7),
-                      width: _isListening ? 2 : 1,
+                          : widget.errorText != null
+                              ? cs.error
+                              : cs.outlineVariant.withValues(alpha: 0.7),
+                      width: _isListening || widget.errorText != null ? 2 : 1,
                     ),
                   ),
                   child: AnimatedSwitcher(
@@ -3430,6 +3508,14 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
             ),
           ),
         ),
+        if (widget.errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 16, right: 16),
+            child: Text(
+              widget.errorText!,
+              style: textTheme.bodySmall?.copyWith(color: cs.error),
+            ),
+          ),
       ],
     );
   }

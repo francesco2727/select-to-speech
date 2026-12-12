@@ -41,4 +41,27 @@ void main() {
     await tester.pump();
     expect(recordedKey, equals('k'));
   });
+
+  testWidgets('ShortcutRecorderWidget says when its shortcut is not working',
+      (WidgetTester tester) async {
+    Widget field(String? errorText) => MaterialApp(
+          home: Scaffold(
+            body: ShortcutRecorderWidget(
+              label: 'Trigger Key',
+              modifierKey: 'alt',
+              initialValue: 't',
+              promptText: 'Press a key...',
+              errorText: errorText,
+              onChanged: (_) {},
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(field(null));
+    expect(find.text('Already used by another program'), findsNothing);
+
+    await tester.pumpWidget(field('Already used by another program'));
+    expect(find.text('Already used by another program'), findsOneWidget);
+    expect(find.text('T'), findsOneWidget);
+  });
 }
