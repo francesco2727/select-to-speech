@@ -94,6 +94,20 @@ def _init_com() -> None:
         pass  # already initialized on this thread in another mode
 
 
+def _create(progid: str) -> Any:
+    """Create a SAPI object that is driven through late binding (``IDispatch``).
+
+    Without ``dynamic=True`` comtypes wraps the object with a module generated
+    from SAPI's type library, and accepts that module only if the library file
+    has the date it had when the module was written. In the installed program
+    the modules would come from the build machine: on any other computer they
+    are rejected, cannot be written again, and no voice is found.
+    """
+    import comtypes.client
+
+    return comtypes.client.CreateObject(progid, dynamic=True)
+
+
 class SapiBackend:
     """SAPI access confined to one thread: COM objects belong to their thread."""
 
@@ -105,18 +119,16 @@ class SapiBackend:
         self._tokens: dict[str, Any] = {}
 
     def _enumerate(self) -> list[WindowsVoice]:
-        import comtypes.client
-
         voices: list[WindowsVoice] = []
         tokens: dict[str, Any] = {}
         for source, category_id in VOICE_CATEGORIES:
             try:
-                category = comtypes.client.CreateObject("SAPI.SpObjectTokenCategory")
+                category = _create("SAPI.SpObjectTokenCategory")
                 category.SetId(category_id, False)
                 found = category.EnumerateTokens()
                 count = found.Count
             except Exception as e:
-                logger.debug(f"No {source} voices: {e}")
+                logger.warning(f"Cannot list the {source} voices of Windows: {e}")
                 continue
             for index in range(count):
                 try:
@@ -139,8 +151,6 @@ class SapiBackend:
         return voices
 
     def _synthesize(self, voice_id: str, text: str, rate: int) -> Tuple[bytes, int]:
-        import comtypes.client
-
         token = self._tokens.get(voice_id)
         if token is None:
             self._enumerate()
@@ -149,9 +159,9 @@ class SapiBackend:
             raise LookupError(f"Windows voice '{voice_id}' is not installed")
 
         if self._voice is None:
-            self._voice = comtypes.client.CreateObject("SAPI.SpVoice")
-        stream = comtypes.client.CreateObject("SAPI.SpMemoryStream")
-        audio_format = comtypes.client.CreateObject("SAPI.SpAudioFormat")
+            self._voice = _create("SAPI.SpVoice")
+        stream = _create("SAPI.SpMemoryStream")
+        audio_format = _create("SAPI.SpAudioFormat")
         audio_format.Type = _SAFT_22KHZ_16BIT_MONO
         stream.Format = audio_format
 

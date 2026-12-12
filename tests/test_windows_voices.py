@@ -307,3 +307,26 @@ def test_windows_voices_cannot_be_downloaded():
     with pytest.raises(HTTPException) as exc:
         server.start_download(model_id="x", engine="windows")
     assert exc.value.status_code == 400
+
+
+def test_sapi_objects_are_created_with_late_binding(monkeypatch):
+    """No wrapper module generated from SAPI's type library is involved.
+
+    A generated wrapper is tied to the date of the library file on the machine
+    that wrote it: the installed program, compiled elsewhere, found no voices.
+    """
+    import sys
+    import types
+
+    calls = []
+    client = types.ModuleType("comtypes.client")
+    client.CreateObject = lambda progid, **kwargs: calls.append((progid, kwargs))
+    package = types.ModuleType("comtypes")
+    package.client = client
+    monkeypatch.setitem(sys.modules, "comtypes", package)
+    monkeypatch.setitem(sys.modules, "comtypes.client", client)
+
+    from select_to_speech.windows import sapi_engine
+
+    sapi_engine._create("SAPI.SpVoice")
+    assert calls == [("SAPI.SpVoice", {"dynamic": True})]
