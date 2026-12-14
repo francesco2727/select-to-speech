@@ -528,6 +528,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   // Download state variables
   bool isDownloading = false;
   bool isModelInstalled = true;
+
+  /// True while the voices of a newly selected engine are being read.
+  bool voicesLoading = false;
   double downloadProgress = 0.0;
   String downloadStatus = 'idle';
   String? downloadError;
@@ -611,6 +614,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       'engine_windows_desc':
           'Voices installed in Windows: nothing to download. Quality and languages depend on the voices you have installed.',
       'windows_add_voices': 'Add voices in Windows settings',
+      'windows_no_voices':
+          'No voice is installed in Windows. Add one in the Windows settings.',
+      'kokoro_voices_need_model':
+          'Download the model to choose the voices.',
       'ocr_not_installed_windows':
           'Tesseract is not installed. To read text from the screen (OCR), install it by running "winget install -e --id UB-Mannheim.TesseractOCR" in a terminal and select the language data you need in its installer, then restart Select to Speech.',
       'engine_kokoro_desc':
@@ -725,6 +732,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       'engine_windows_desc':
           'Voci installate in Windows: nessun download. Qualità e lingue dipendono dalle voci che hai installato.',
       'windows_add_voices': 'Aggiungi voci nelle impostazioni di Windows',
+      'windows_no_voices':
+          'Nessuna voce installata in Windows. Aggiungine una dalle impostazioni di Windows.',
+      'kokoro_voices_need_model':
+          'Scarica il modello per scegliere le voci.',
       'ocr_not_installed_windows':
           'Tesseract non è installato. Per leggere il testo dallo schermo (OCR), installalo eseguendo "winget install -e --id UB-Mannheim.TesseractOCR" in un terminale e seleziona nel suo installer i dati delle lingue che ti servono, poi riavvia Select to Speech.',
       'engine_kokoro_desc':
@@ -839,6 +850,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       'engine_windows_desc':
           'Voces instaladas en Windows: sin descargas. La calidad y los idiomas dependen de las voces que tengas instaladas.',
       'windows_add_voices': 'Añadir voces en la configuración de Windows',
+      'windows_no_voices':
+          'No hay ninguna voz instalada en Windows. Añade una desde la configuración de Windows.',
+      'kokoro_voices_need_model':
+          'Descarga el modelo para elegir las voces.',
       'ocr_not_installed_windows':
           'Tesseract no está instalado. Para leer texto de la pantalla (OCR), instálalo ejecutando "winget install -e --id UB-Mannheim.TesseractOCR" en una terminal y selecciona en su instalador los datos de los idiomas que necesites; después reinicia Select to Speech.',
       'engine_kokoro_desc':
@@ -953,6 +968,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       'engine_windows_desc':
           'Voix installées dans Windows : aucun téléchargement. La qualité et les langues dépendent des voix que vous avez installées.',
       'windows_add_voices': 'Ajouter des voix dans les paramètres de Windows',
+      'windows_no_voices':
+          'Aucune voix n\'est installée dans Windows. Ajoutez-en une dans les paramètres de Windows.',
+      'kokoro_voices_need_model':
+          'Téléchargez le modèle pour choisir les voix.',
       'ocr_not_installed_windows':
           'Tesseract n\'est pas installé. Pour lire le texte à l\'écran (OCR), installez-le en exécutant "winget install -e --id UB-Mannheim.TesseractOCR" dans un terminal et sélectionnez dans son installeur les données des langues nécessaires, puis redémarrez Select to Speech.',
       'engine_kokoro_desc':
@@ -2047,10 +2066,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() {
       config!['voice']['engine'] = engine;
       availableVoices = {};
+      voicesLoading = true;
     });
     _scheduleSave();
     await _refreshVoices();
     if (!mounted) return;
+    setState(() => voicesLoading = false);
     // Keep the default language valid for the new engine
     final langs = _engineLanguages();
     if (langs.isNotEmpty && !langs.contains(config!['voice']['language'])) {
@@ -2276,6 +2297,15 @@ class _SettingsScreenState extends State<SettingsScreen>
             _buildDownloadError(),
         ],
       ],
+    );
+  }
+
+  Widget _buildNoVoicesNote(String text) {
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.bodyMedium
+          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
     );
   }
 
@@ -2611,7 +2641,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           icon: Icons.translate_rounded,
           staggerIndex: 1,
           children: [
-            if (langs.isEmpty)
+            // Kokoro's voices belong to its model: none to choose without it
+            if (engine == 'kokoro' && !isModelInstalled)
+              _buildNoVoicesNote(t('kokoro_voices_need_model'))
+            else if (langs.isEmpty && engine == 'windows' && !voicesLoading)
+              _buildNoVoicesNote(t('windows_no_voices'))
+            else if (langs.isEmpty)
               const Center(child: CircularProgressIndicator())
             else
               ...langs.map(_buildLanguageVoiceDropdown),
