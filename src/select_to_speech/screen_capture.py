@@ -1,4 +1,4 @@
-"""Screen region capture: slurp+grim or KDE Spectacle on Wayland, the system overlay on Windows"""
+"""Screen region capture: slurp+grim or KDE Spectacle on Wayland, the app's own overlay on Windows"""
 
 import logging
 import shutil
