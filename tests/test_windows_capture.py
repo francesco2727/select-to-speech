@@ -7,135 +7,176 @@ from unittest.mock import MagicMock, patch
 from select_to_speech import ocr_engine
 from select_to_speech.ocr_engine import OcrEngine, find_tesseract
 from select_to_speech.screen_capture import ScreenCapture
-from select_to_speech.windows.capture import WindowsScreenCapture
-
-APP, OVERLAY = 100, 200
-
-
-class FakeClipboard:
-    def __init__(self, fail_snapshot=False):
-        self.sequence = 7
-        self.restored = None
-        self.fail_snapshot = fail_snapshot
-
-    def snapshot(self):
-        if self.fail_snapshot:
-            raise OSError("busy")
-        return ["user data"]
-
-    def sequence_number(self):
-        return self.sequence
-
-    def restore(self, items):
-        self.restored = items
+from select_to_speech.windows.capture import Selection, WindowsScreenCapture
 
 
 class FakeImage:
+    """Stands for the photograph of a 1920x1080 desktop."""
+
+    size = (1920, 1080)
+
+    def __init__(self, cropped=None, fail_save=False):
+        self.cropped = cropped
+        self.fail_save = fail_save
+        self.crops = []
+
+    def crop(self, rect):
+        self.crops.append(rect)
+        return FakeImage(cropped=rect, fail_save=self.fail_save)
+
     def save(self, path, fmt):
         assert fmt == "PNG"
-        path.write_bytes(b"png")
+        if self.fail_save:
+            raise OSError("disk full")
+        path.write_bytes(repr(self.cropped).encode())
 
 
 class FakeApi:
-    """Plays a script: what is in front at each poll, and when the snip arrives."""
+    """Plays the user's gestures on the selection, as the overlay window would."""
 
-    def __init__(self, clipboard, windows, snip_at=None, image=True, launch_error=None):
-        self.clipboard = clipboard
-        self.windows = list(windows)
-        self.snip_at = snip_at
-        self.image = FakeImage() if image else None
-        self.launch_error = launch_error
-        self.launched = 0
-        self.polls = 0
+    def __init__(self, gestures=(), image=None, grab_error=None, select_error=None):
+        self.gestures = list(gestures)
+        self.image = image or FakeImage()
+        self.grab_error = grab_error
+        self.select_error = select_error
+        self.timeout_s = None
 
-    def launch(self):
-        if self.launch_error:
-            raise self.launch_error
-        self.launched += 1
-
-    def foreground_window(self):
-        window = self.windows[min(self.polls, len(self.windows) - 1)]
-        self.polls += 1
-        if self.snip_at is not None and self.polls > self.snip_at:
-            self.clipboard.sequence += 1
-            self.snip_at = None
-        return window
-
-    def grab_image(self):
+    def grab(self):
+        if self.grab_error:
+            raise self.grab_error
         return self.image
 
-
-def _capture(clipboard, api):
-    capture = WindowsScreenCapture(clipboard=clipboard, api=api)
-    capture.POLL_S = 0.001
-    capture.SETTLE_S = 0.005
-    capture.CANCEL_GRACE_S = 0.03
-    capture.OVERLAY_TIMEOUT_S = 0.05
-    capture.TIMEOUT_S = 0.5
-    return capture
+    def select(self, image, selection, timeout_s):
+        assert image is self.image
+        self.timeout_s = timeout_s
+        if self.select_error:
+            raise self.select_error
+        for name, *position in self.gestures:
+            getattr(selection, name)(*position)
 
 
-def test_dragged_region_is_saved_and_the_clipboard_put_back(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP, APP, OVERLAY, OVERLAY, OVERLAY, APP], snip_at=7)
+# --- The rectangle being dragged -----------------------------------------------------
+
+
+def test_drag_selects_the_rectangle_between_press_and_release():
+    selection = Selection(1920, 1080)
+    selection.press(100, 200)
+    selection.move(150, 230)
+    assert selection.rect == (100, 200, 151, 231)
+    assert not selection.done
+
+    selection.release(300, 400)
+    assert selection.done
+    assert selection.result == (100, 200, 301, 401)
+
+
+def test_drag_works_in_every_direction():
+    for start, end in (
+        ((300, 400), (100, 200)),
+        ((300, 200), (100, 400)),
+        ((100, 400), (300, 200)),
+    ):
+        selection = Selection(1920, 1080)
+        selection.press(*start)
+        selection.release(*end)
+        assert selection.result == (100, 200, 301, 401)
+
+
+def test_drag_past_the_edges_stops_at_the_desktop():
+    """With the mouse captured, positions outside the window are negative or too big."""
+    selection = Selection(1920, 1080)
+    selection.press(1900, 1000)
+    selection.release(5000, -50)
+    assert selection.result == (1900, 0, 1920, 1001)
+
+
+def test_click_without_drag_keeps_the_overlay_open():
+    selection = Selection(1920, 1080)
+    selection.press(100, 100)
+    selection.release(103, 190)
+    assert not selection.done
+    assert selection.rect is None
+
+    # The next drag is a new selection, not the continuation of the click
+    selection.move(500, 500)
+    assert selection.rect is None
+    selection.press(10, 10)
+    selection.release(60, 60)
+    assert selection.result == (10, 10, 61, 61)
+
+
+def test_mouse_moving_before_the_press_selects_nothing():
+    selection = Selection(1920, 1080)
+    selection.move(50, 50)
+    selection.release(60, 60)
+    assert selection.rect is None
+    assert not selection.done
+
+
+def test_cancel_during_a_drag_ends_without_a_region():
+    selection = Selection(1920, 1080)
+    selection.press(100, 100)
+    selection.move(400, 400)
+    selection.cancel()
+    assert selection.done
+    assert selection.result is None
+    assert selection.rect is None
+
+
+def test_nothing_changes_a_finished_selection():
+    """The window still receives messages while it closes."""
+    selection = Selection(1920, 1080)
+    selection.press(100, 100)
+    selection.release(400, 400)
+    selection.cancel()
+    selection.press(0, 0)
+    selection.move(900, 900)
+    selection.release(900, 900)
+    assert selection.result == (100, 100, 401, 401)
+
+
+# --- Capture ------------------------------------------------------------------------
+
+
+def test_dragged_region_is_cut_out_of_the_photograph_and_saved(tmp_path):
+    api = FakeApi([("press", 10, 20), ("move", 50, 60), ("release", 210, 120)])
     out = tmp_path / "shot.png"
 
-    assert _capture(clipboard, api).capture_region(out) is True
-    assert api.launched == 1
-    assert out.read_bytes() == b"png"
-    assert clipboard.restored == ["user data"]
+    assert WindowsScreenCapture(api=api).capture_region(out) is True
+    assert api.image.crops == [(10, 20, 211, 121)]
+    assert out.read_bytes() == b"(10, 20, 211, 121)"
+    assert api.timeout_s == WindowsScreenCapture.TIMEOUT_S
 
 
-def test_escape_cancels_without_touching_the_clipboard(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP, OVERLAY, OVERLAY, APP])
+def test_cancelled_selection_saves_nothing(tmp_path):
+    api = FakeApi([("press", 10, 20), ("move", 50, 60), ("cancel",)])
     out = tmp_path / "shot.png"
 
-    assert _capture(clipboard, api).capture_region(out) is False
+    assert WindowsScreenCapture(api=api).capture_region(out) is False
     assert not out.exists()
-    assert clipboard.restored is None
+    assert api.image.crops == []
 
 
-def test_overlay_that_never_opens_fails_quickly(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP])
-    capture = _capture(clipboard, api)
-    capture.TIMEOUT_S = 60
+def test_screen_that_cannot_be_photographed(tmp_path):
+    api = FakeApi(grab_error=OSError("screen grab failed"))
 
-    assert capture.capture_region(tmp_path / "shot.png") is False
+    assert WindowsScreenCapture(api=api).capture_region(tmp_path / "shot.png") is False
 
 
-def test_user_who_never_chooses_times_out(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP, OVERLAY])
-
-    assert _capture(clipboard, api).capture_region(tmp_path / "shot.png") is False
-    assert clipboard.restored is None
-
-
-def test_clipboard_without_image_fails_and_is_restored(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP, OVERLAY, APP], snip_at=3, image=False)
+def test_overlay_that_cannot_be_shown(tmp_path):
+    api = FakeApi(select_error=OSError("no window"))
     out = tmp_path / "shot.png"
 
-    assert _capture(clipboard, api).capture_region(out) is False
+    assert WindowsScreenCapture(api=api).capture_region(out) is False
     assert not out.exists()
-    assert clipboard.restored == ["user data"]
 
 
-def test_capture_is_not_started_when_the_clipboard_cannot_be_saved(tmp_path):
-    clipboard = FakeClipboard(fail_snapshot=True)
-    api = FakeApi(clipboard, [APP])
+def test_region_that_cannot_be_saved(tmp_path):
+    api = FakeApi(
+        [("press", 10, 20), ("release", 210, 120)], image=FakeImage(fail_save=True)
+    )
 
-    assert _capture(clipboard, api).capture_region(tmp_path / "shot.png") is False
-    assert api.launched == 0
-
-
-def test_overlay_that_cannot_be_launched(tmp_path):
-    clipboard = FakeClipboard()
-    api = FakeApi(clipboard, [APP], launch_error=OSError("no handler"))
-
-    assert _capture(clipboard, api).capture_region(tmp_path / "shot.png") is False
+    assert WindowsScreenCapture(api=api).capture_region(tmp_path / "shot.png") is False
 
 
 def test_screen_capture_uses_the_windows_overlay_on_windows(tmp_path, monkeypatch):

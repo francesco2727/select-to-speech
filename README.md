@@ -167,7 +167,8 @@ clipboard is put back as it was afterwards.
 
 ### Screen text recognition (OCR)
 
-`Alt + R` opens the Windows snipping overlay to choose the region and needs
+`Alt + R` dims the screen: drag a rectangle over the text to read, on any monitor. `Esc`
+or the right mouse button cancel. The clipboard is not used. It needs
 [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki):
 
 ```powershell

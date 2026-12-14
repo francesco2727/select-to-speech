@@ -57,8 +57,9 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "install_header_win": "INSTALLATION INSTRUCTIONS (WINDOWS)",
         "desc_win_clipboard": "Windows clipboard, used to read the text selected in the active application.",
         "desc_win_ducking": "Windows audio session control (pycaw), enabling automatic background audio ducking during speech.",
-        "desc_win_capture": "Windows screen snipping, used to select the screen rectangle for OCR reading.",
+        "desc_win_capture": "The app's own selection overlay, used to select the screen rectangle for OCR reading.",
         "builtin_label": "built into Windows",
+        "builtin_app_label": "built into the app",
         "win_langs_hint": "Run the Tesseract installer again and select the additional language data (e.g. Italian).",
         "desc_win_voices": "Voices installed in Windows, used by the default speech engine; no download needed.",
         "win_voices_hint": "Add a voice in Settings > Time & language > Speech.",
@@ -99,8 +100,9 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "install_header_win": "ISTRUZIONI PER L'INSTALLAZIONE (WINDOWS)",
         "desc_win_clipboard": "Appunti di Windows, usati per leggere il testo selezionato nell'applicazione attiva.",
         "desc_win_ducking": "Controllo delle sessioni audio di Windows (pycaw), che abilita l'abbassamento automatico del volume (audio ducking) durante la lettura.",
-        "desc_win_capture": "Cattura schermo di Windows, usata per selezionare il rettangolo di schermo da leggere con l'OCR.",
+        "desc_win_capture": "Selezione a schermo dell'app, usata per scegliere il rettangolo di schermo da leggere con l'OCR.",
         "builtin_label": "integrato in Windows",
+        "builtin_app_label": "integrato nell'app",
         "win_langs_hint": "Esegui di nuovo l'installer di Tesseract e seleziona i dati linguistici aggiuntivi (es. italiano).",
         "desc_win_voices": "Voci installate in Windows, usate dal motore vocale predefinito; nessun download necessario.",
         "win_voices_hint": "Aggiungi una voce in Impostazioni > Data/ora e lingua > Riconoscimento vocale.",
@@ -141,8 +143,9 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "install_header_win": "INSTRUCTIONS D'INSTALLATION (WINDOWS)",
         "desc_win_clipboard": "Presse-papiers de Windows, utilisé pour lire le texte sélectionné dans l'application active.",
         "desc_win_ducking": "Contrôle des sessions audio de Windows (pycaw), permettant l'atténuation automatique du son en arrière-plan pendant la lecture.",
-        "desc_win_capture": "Capture d'écran de Windows, utilisée pour sélectionner le rectangle d'écran à lire par OCR.",
+        "desc_win_capture": "Sélection à l'écran de l'application, utilisée pour choisir le rectangle d'écran à lire par OCR.",
         "builtin_label": "intégré à Windows",
+        "builtin_app_label": "intégré à l'application",
         "win_langs_hint": "Relancez l'installateur de Tesseract et sélectionnez les données linguistiques supplémentaires (ex. italien).",
         "desc_win_voices": "Voix installées dans Windows, utilisées par le moteur vocal par défaut ; aucun téléchargement nécessaire.",
         "win_voices_hint": "Ajoutez une voix dans Paramètres > Heure et langue > Voix.",
@@ -183,8 +186,9 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "install_header_win": "INSTRUCCIONES DE INSTALACIÓN (WINDOWS)",
         "desc_win_clipboard": "Portapapeles de Windows, usado para leer el texto seleccionado en la aplicación activa.",
         "desc_win_ducking": "Control de sesiones de audio de Windows (pycaw), que permite la atenuación automática de volumen durante la lectura.",
-        "desc_win_capture": "Recorte de pantalla de Windows, usado para seleccionar el rectángulo de pantalla para lectura OCR.",
+        "desc_win_capture": "Selección en pantalla de la aplicación, usada para elegir el rectángulo de pantalla para lectura OCR.",
         "builtin_label": "integrado en Windows",
+        "builtin_app_label": "integrado en la aplicación",
         "win_langs_hint": "Ejecute de nuevo el instalador de Tesseract y seleccione los datos de idioma adicionales (ej. italiano).",
         "desc_win_voices": "Voces instaladas en Windows, usadas por el motor de voz predeterminado; no requiere descarga.",
         "win_voices_hint": "Añada una voz en Configuración > Hora e idioma > Voz.",
@@ -552,9 +556,9 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             )
         )
 
-    # screen region capture: built in on Windows, spectacle (or slurp+grim) on Linux
+    # screen region capture: the app's own overlay on Windows, spectacle (or slurp+grim) on Linux
     if is_windows:
-        logger.info(f"  ✓ screen snipping ({msg['builtin_label']})")
+        logger.info(f"  ✓ screen region selection ({msg['builtin_app_label']})")
         logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_capture']}")
     else:
         has_spectacle = shutil.which("spectacle") is not None
