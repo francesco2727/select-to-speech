@@ -22,11 +22,13 @@ class KeyboardHandler:
         on_pause: Callable[[], None] = None,
         on_stop: Callable[[], None] = None,
         on_ocr: Callable[[], None] = None,
+        on_pointer: Callable[[], None] = None,
         modifier: str = "alt",
         trigger_key: str = "esc",
         pause_key: str = "w",
         stop_key: str = "s",
         ocr_key: str = "r",
+        pointer_key: str = "e",
         extra_hotkeys: Optional[dict[str, Callable[[], None]]] = None,
     ):
         """
@@ -37,15 +39,17 @@ class KeyboardHandler:
             on_pause: Callback function when pause shortcut is triggered
             on_stop: Callback function when stop shortcut is triggered
             on_ocr: Callback function when OCR screen capture shortcut is triggered
+            on_pointer: Callback function when the read-under-the-pointer shortcut is triggered
             modifier: Modifier key ('alt', 'ctrl', 'shift')
             trigger_key: Trigger key name for play (e.g., 'esc', 'f1')
             pause_key: Trigger key name for pause/resume
             stop_key: Trigger key name for explicit stop
             ocr_key: Trigger key name for OCR screen capture
+            pointer_key: Trigger key name for reading the text under the pointer
             extra_hotkeys: Additional pre-formatted hotkey->callback mappings
         """
         self.listener: Any = None
-        # hotkey -> name of the action it triggers ("play", "pause", "stop", "ocr")
+        # hotkey -> name of the action it triggers ("play", "pause", "stop", "ocr", "pointer")
         self._actions: dict[str, str] = {}
 
         play_hotkey = self.format_hotkey(modifier, trigger_key)
@@ -68,6 +72,11 @@ class KeyboardHandler:
             ocr_hotkey = self.format_hotkey(modifier, ocr_key)
             self.hotkeys[ocr_hotkey] = on_ocr
             self._actions[ocr_hotkey] = "ocr"
+
+        if on_pointer:
+            pointer_hotkey = self.format_hotkey(modifier, pointer_key)
+            self.hotkeys[pointer_hotkey] = on_pointer
+            self._actions[pointer_hotkey] = "pointer"
 
         if extra_hotkeys:
             self.hotkeys.update(extra_hotkeys)

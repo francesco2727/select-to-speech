@@ -341,3 +341,30 @@ def test_keyboard_handler_uses_registered_hotkeys_on_windows(monkeypatch):
     assert handler.listener is None
     assert handler.hotkey_errors == {}
     assert len(api.unregistered) == 3
+
+
+def test_pointer_shortcut_is_held_all_the_time_and_reports_errors(monkeypatch):
+    api = FakeWin32(taken={(MOD_ALT, ord("E")): 1409})
+    created: list[WindowsHotkeyListener] = []
+
+    def make(hotkey_map, inactive=()):
+        created.append(WindowsHotkeyListener(hotkey_map, api=api, inactive=inactive))
+        return created[-1]
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(hotkeys, "WindowsHotkeyListener", make)
+    handler = KeyboardHandler(
+        on_play=MagicMock(),
+        on_pause=MagicMock(),
+        on_stop=MagicMock(),
+        on_ocr=MagicMock(),
+        on_pointer=MagicMock(),
+    )
+    assert handler._actions["<alt>+e"] == "pointer"
+    assert "<alt>+e" not in handler._playback_hotkeys()
+    handler.start()
+    try:
+        assert handler.hotkey_errors == {"pointer": "in_use"}
+    finally:
+        handler.stop()
+        created[0].join(timeout=5)

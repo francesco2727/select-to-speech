@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -84,6 +85,53 @@ def run_tesseract(args: list[str], timeout: float) -> subprocess.CompletedProces
         timeout=timeout,
         **kwargs,
     )
+
+
+@dataclass(frozen=True)
+class OcrWord:
+    """A word Tesseract recognised, with its box in the pixels of the image it read."""
+
+    text: str
+    left: int
+    top: int
+    width: int
+    height: int
+    block: int
+    par: int
+    line: int
+    conf: float
+
+    @property
+    def right(self) -> int:
+        return self.left + self.width
+
+    @property
+    def bottom(self) -> int:
+        return self.top + self.height
+
+
+def parse_tsv(tsv: str) -> list[OcrWord]:
+    """Words of Tesseract's ``tsv`` output, in reading order; empty boxes are dropped.
+
+    Columns: level page_num block_num par_num line_num word_num left top width
+    height conf text. Only level 5 rows are words.
+    """
+    words: list[OcrWord] = []
+    for row in tsv.splitlines():
+        cols = row.split("\t")
+        if len(cols) < 12 or cols[0] != "5":
+            continue
+        text = cols[11].strip()
+        if not text:
+            continue
+        try:
+            block, par, line = int(cols[2]), int(cols[3]), int(cols[4])
+            left, top, width, height = (int(c) for c in cols[6:10])
+            conf = float(cols[10])
+        except ValueError:
+            continue
+        words.append(OcrWord(text, left, top, width, height, block, par, line, conf))
+    return words
 
 
 class OcrEngine:
@@ -210,3 +258,31 @@ class OcrEngine:
             logger.error(f"Error running Tesseract OCR: {e}")
 
         return ""
+
+    def extract_words(
+        self, image_path: Path | str, languages: Optional[str] = None
+    ) -> list[OcrWord]:
+        """Words of an image with their position, block, paragraph and line."""
+        if not self.is_available():
+            logger.error("Tesseract CLI not found")
+            return []
+
+        args = [str(image_path), "stdout"]
+        lang_flag = self._resolve_lang_flag(languages or self.default_languages)
+        if lang_flag:
+            args.extend(["-l", lang_flag])
+        args.append("tsv")
+
+        try:
+            res = run_tesseract(args, timeout=15)
+        except subprocess.TimeoutExpired:
+            logger.error("Tesseract OCR timed out")
+            return []
+        except Exception as e:
+            logger.error(f"Error running Tesseract OCR: {e}")
+            return []
+        if res.returncode != 0:
+            logger.warning(f"Tesseract exited with status {res.returncode}: {res.stderr}")
+        words = parse_tsv(res.stdout)
+        logger.info(f"OCR found {len(words)} words in {Path(image_path).name}")
+        return words

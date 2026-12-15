@@ -98,6 +98,10 @@ class KeyboardConfig(BaseModel):
     ocr_key: str = Field(
         "r", description="OCR Screen Capture key when combined with modifier"
     )
+    pointer_key: str = Field(
+        "e",
+        description="Read-under-the-pointer key when combined with modifier",
+    )
 
 
 class OcrConfig(BaseModel):

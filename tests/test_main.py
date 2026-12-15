@@ -277,3 +277,102 @@ def test_reading_releases_the_shortcuts_even_when_it_fails(mock_app):
     assert mock_app.keyboard_handler.set_playback_active.call_args_list[-1].args == (
         False,
     )
+
+
+# --- Reading under the pointer ---------------------------------------------------------
+
+
+def _run_pointer(mock_app, reader=None, error=None):
+    """Press the shortcut and wait for the reading thread."""
+    from select_to_speech.pointer_reader import PointerReading
+
+    if reader is None and error is None:
+        reader = MagicMock()
+        reader.read.return_value = PointerReading("Testo sotto il mouse", "ocr")
+    with (
+        patch.object(mock_app, "_make_pointer_reader") as make,
+        patch.object(mock_app, "_on_text_selected") as on_text,
+        patch("select_to_speech.main.SoundFeedback") as feedback,
+    ):
+        if error is not None:
+            make.return_value.read.side_effect = error
+        else:
+            make.return_value = reader
+        mock_app._on_pointer_pressed()
+        mock_app._pointer_thread.join(timeout=5)
+    return on_text, feedback
+
+
+def test_pointer_text_is_read(mock_app):
+    on_text, feedback = _run_pointer(mock_app)
+    on_text.assert_called_once_with("Testo sotto il mouse", play_feedback=False)
+    feedback.play_ocr_start.assert_called_once()
+
+
+def test_nothing_under_the_pointer_plays_the_error_tone(mock_app):
+    reader = MagicMock()
+    reader.read.return_value = None
+    on_text, feedback = _run_pointer(mock_app, reader=reader)
+    on_text.assert_not_called()
+    feedback.play_error.assert_called_once()
+
+
+def test_pointer_unavailable_is_said_in_the_default_language(mock_app):
+    from select_to_speech.pointer_reader import PointerUnavailable, pointer_unavailable_message
+
+    mock_app.config.voice.language = "it"
+    on_text, _ = _run_pointer(mock_app, error=PointerUnavailable("no KWin"))
+    on_text.assert_called_once_with(
+        pointer_unavailable_message("it"), play_feedback=False, language="it"
+    )
+
+
+def test_pointer_without_tesseract_speaks_the_ocr_reminder(mock_app):
+    from select_to_speech.ocr_engine import OCR_MISSING_MESSAGES
+    from select_to_speech.pointer_reader import OcrUnavailable
+
+    mock_app.config.voice.language = "it"
+    on_text, _ = _run_pointer(mock_app, error=OcrUnavailable("no tesseract"))
+    on_text.assert_called_once_with(
+        OCR_MISSING_MESSAGES["it"], play_feedback=False, language="it"
+    )
+
+
+def test_no_pointer_reader_off_kde(mock_app, monkeypatch):
+    monkeypatch.setattr("select_to_speech.main.sys.platform", "linux")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    assert mock_app._make_pointer_reader() is None
+
+
+def test_pointer_reader_on_kde(mock_app, monkeypatch):
+    from select_to_speech.kde_pointer import KdeScreen
+
+    monkeypatch.setattr("select_to_speech.main.sys.platform", "linux")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    reader = mock_app._make_pointer_reader()
+    assert isinstance(reader.screen, KdeScreen)
+    assert reader.accessibility is None
+
+
+def test_pointer_reader_on_windows_uses_accessibility(mock_app, monkeypatch):
+    from select_to_speech.windows.pointer import WindowsAccessibility, WindowsScreen
+
+    monkeypatch.setattr("select_to_speech.main.sys.platform", "win32")
+    reader = mock_app._make_pointer_reader()
+    assert isinstance(reader.screen, WindowsScreen)
+    assert isinstance(reader.accessibility, WindowsAccessibility)
+
+
+def test_pointer_shortcut_is_registered():
+    config = AppConfig(voice=VoiceConfig(engine="kokoro"))
+    with (
+        patch("select_to_speech.main.create_selection_listener"),
+        patch("select_to_speech.main.KeyboardHandler") as handler,
+        patch("select_to_speech.main.get_tts_engine"),
+        patch("select_to_speech.main.AudioPlayer"),
+    ):
+        app = SelectToSpeechApp(config)
+    kwargs = handler.call_args.kwargs
+    assert kwargs["on_pointer"] == app._on_pointer_pressed
+    assert kwargs["pointer_key"] == "e"

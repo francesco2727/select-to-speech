@@ -581,6 +581,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Pause/Resume Key (e.g. w)',
       'stop_key': 'Stop Key (e.g. s)',
       'ocr_key': 'OCR Key',
+      'pointer_key': 'Read Under the Pointer Key (e.g. e)',
       'hotkey_in_use':
           'Already used by Windows or another program: the shortcut does not work. Choose another key, or close that program.',
       'hotkey_unsupported':
@@ -698,6 +699,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Tasto Pausa/Riprendi (es. w)',
       'stop_key': 'Tasto Interrompi (es. s)',
       'ocr_key': 'Tasto OCR',
+      'pointer_key': 'Tasto lettura sotto il puntatore (es. e)',
       'hotkey_in_use':
           'Già usata da Windows o da un altro programma: la scorciatoia non funziona. Scegli un altro tasto, oppure chiudi quel programma.',
       'hotkey_unsupported':
@@ -815,6 +817,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Tecla Pausa/Reanudar (ej. w)',
       'stop_key': 'Tecla Detener (ej. s)',
       'ocr_key': 'Tecla OCR',
+      'pointer_key': 'Tecla de lectura bajo el puntero (ej. e)',
       'hotkey_in_use':
           'Ya la usa Windows u otro programa: el atajo no funciona. Elige otra tecla o cierra ese programa.',
       'hotkey_unsupported':
@@ -932,6 +935,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'Touche Pause/Reprise (ex. w)',
       'stop_key': 'Touche d\'Arrêt (ex. s)',
       'ocr_key': 'Touche OCR',
+      'pointer_key': 'Touche de lecture sous le pointeur (ex. e)',
       'hotkey_in_use':
           'Déjà utilisé par Windows ou par un autre programme : le raccourci ne fonctionne pas. Choisissez une autre touche ou fermez ce programme.',
       'hotkey_unsupported':
@@ -2832,6 +2836,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             _buildTextField(t('stop_key'), 'keyboard', 'stop_key', modifierVal),
             const SizedBox(height: 16),
             _buildTextField(t('ocr_key'), 'keyboard', 'ocr_key', modifierVal),
+            const SizedBox(height: 16),
+            _buildTextField(
+                t('pointer_key'), 'keyboard', 'pointer_key', modifierVal),
           ],
         ),
       ],
@@ -3187,13 +3194,16 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// Keys of the shortcuts added after a config.yaml may have been written.
+  static const _defaultShortcutKeys = {'ocr_key': 'r', 'pointer_key': 'e'};
+
   Widget _buildTextField(
       String label, String section, String key, String modifierKey) {
     return ShortcutRecorderWidget(
       label: label,
       modifierKey: modifierKey,
       initialValue:
-          (config![section][key] ?? (key == 'ocr_key' ? 'r' : '')).toString(),
+          (config![section][key] ?? _defaultShortcutKeys[key] ?? '').toString(),
       onChanged: (val) => _updateNestedConfig(section, key, val),
       promptText: t('press_a_key'),
       errorText: _hotkeyErrorText(key),
@@ -3208,6 +3218,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       'pause_key': 'pause',
       'stop_key': 'stop',
       'ocr_key': 'ocr',
+      'pointer_key': 'pointer',
     };
     final reason = hotkeyErrors[actions[key]];
     if (reason == null) return null;

@@ -7,6 +7,7 @@ Designed specifically for people with visual impairments, reading difficulties, 
 - **Designed for accessibility** — tailored for visually impaired users to instantly listen to any on-screen text without complex screen reader setup
 - **Read selected text** — highlight any text and press a hotkey to hear it spoken
 - **Screen OCR & read** — draw a screen region (`Alt + r`) with `slurp`/`grim` (or KDE Spectacle) to extract text via Tesseract and read it aloud
+- **Read under the pointer** — point the mouse at any text, even text that cannot be selected, and press `Alt + E` to hear its paragraph. On Windows the text comes from the application itself through UI Automation when it exposes it (documents, web pages, buttons), otherwise from OCR; on KDE Plasma it is recognised from the screen around the pointer. Made for people who work with a screen magnifier
 - **Automatic language detection** — switches voice per language segment (e.g. Italian + English in the same paragraph)
 - **Multilingual text normalization** — automatically converts math operators (`+`, `-`, `%`, etc.) and currency symbols (`$`, `€`, `£`, `¥`, etc.) into natural spoken words based on the detected language
 - **TTS engines** — [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) running Kokoro (one model, natural voices for 8 languages) or Piper (184 lightweight voices in 42 languages), fully offline with a native C++ runtime
@@ -112,6 +113,13 @@ The development install compiles `pyaudio` and the Flutter GUI, so it also needs
 
 On Debian/Ubuntu and Fedora the OCR engine is installed by default as a recommended package.
 Install additional Tesseract language packs for other languages.
+### Optional: reading under the pointer (`Alt + E`)
+
+On Linux it works on **KDE Plasma 6 on Wayland**: KWin tells the app where the pointer is (a
+short script loaded over D-Bus for each reading) and Spectacle photographs the monitor, so it
+needs `spectacle` and Tesseract, as above. Other desktops (GNOME, Sway, Hyprland) give no way to
+know where the pointer is: there the shortcut says that it is not available.
+
 Without Tesseract, `Alt + R` tells you aloud (in your default voice language) that it needs to be installed, and the OCR tab of the settings says so too.
 
 Check what is installed at any time with:
@@ -164,6 +172,11 @@ that another program already holds is reported in the Keyboard tab of the settin
 
 The selected text is read by sending the copy shortcut to the application in front; the
 clipboard is put back as it was afterwards.
+
+`Alt + E` reads the paragraph under the mouse pointer. Applications that expose their text to
+accessibility tools (Word, Edge, Notepad, Windows Terminal, buttons and menus) give the exact
+text at once; for everything else (images, scanned PDFs) the screen around the pointer is read
+with Tesseract.
 
 ### Screen text recognition (OCR)
 
@@ -278,6 +291,7 @@ run when Select to Speech is already installed or running. The installer is not 
 |---|---|
 | Read selected text | `Alt + Esc` |
 | Screen OCR & Read | `Alt + R` |
+| Read under the pointer | `Alt + E` |
 | Pause / Resume | `Alt + W` |
 | Stop playback | `Alt + S` |
 
