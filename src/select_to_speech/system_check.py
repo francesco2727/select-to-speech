@@ -58,6 +58,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_clipboard": "Windows clipboard, used to read the text selected in the active application.",
         "desc_win_ducking": "Windows audio session control (pycaw), enabling automatic background audio ducking during speech.",
         "desc_win_capture": "The app's own selection overlay, used to select the screen rectangle for OCR reading.",
+        "desc_pointer": "Reads the paragraph under the mouse pointer (Alt+E): text from accessibility on Windows, OCR of the screen around the pointer on KDE.",
+        "pointer_needs_kde": "not available on this desktop: it needs KDE Plasma on Wayland",
         "builtin_label": "built into Windows",
         "builtin_app_label": "built into the app",
         "win_langs_hint": "Run the Tesseract installer again and select the additional language data (e.g. Italian).",
@@ -101,6 +103,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_clipboard": "Appunti di Windows, usati per leggere il testo selezionato nell'applicazione attiva.",
         "desc_win_ducking": "Controllo delle sessioni audio di Windows (pycaw), che abilita l'abbassamento automatico del volume (audio ducking) durante la lettura.",
         "desc_win_capture": "Selezione a schermo dell'app, usata per scegliere il rettangolo di schermo da leggere con l'OCR.",
+        "desc_pointer": "Legge il paragrafo sotto il puntatore del mouse (Alt+E): testo dall'accessibilità su Windows, OCR dello schermo attorno al puntatore su KDE.",
+        "pointer_needs_kde": "non disponibile su questo desktop: richiede KDE Plasma su Wayland",
         "builtin_label": "integrato in Windows",
         "builtin_app_label": "integrato nell'app",
         "win_langs_hint": "Esegui di nuovo l'installer di Tesseract e seleziona i dati linguistici aggiuntivi (es. italiano).",
@@ -144,6 +148,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_clipboard": "Presse-papiers de Windows, utilisé pour lire le texte sélectionné dans l'application active.",
         "desc_win_ducking": "Contrôle des sessions audio de Windows (pycaw), permettant l'atténuation automatique du son en arrière-plan pendant la lecture.",
         "desc_win_capture": "Sélection à l'écran de l'application, utilisée pour choisir le rectangle d'écran à lire par OCR.",
+        "desc_pointer": "Lit le paragraphe sous le pointeur de la souris (Alt+E) : texte de l'accessibilité sous Windows, OCR de l'écran autour du pointeur sous KDE.",
+        "pointer_needs_kde": "non disponible sur ce bureau : nécessite KDE Plasma sous Wayland",
         "builtin_label": "intégré à Windows",
         "builtin_app_label": "intégré à l'application",
         "win_langs_hint": "Relancez l'installateur de Tesseract et sélectionnez les données linguistiques supplémentaires (ex. italien).",
@@ -187,6 +193,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_clipboard": "Portapapeles de Windows, usado para leer el texto seleccionado en la aplicación activa.",
         "desc_win_ducking": "Control de sesiones de audio de Windows (pycaw), que permite la atenuación automática de volumen durante la lectura.",
         "desc_win_capture": "Selección en pantalla de la aplicación, usada para elegir el rectángulo de pantalla para lectura OCR.",
+        "desc_pointer": "Lee el párrafo bajo el puntero del ratón (Alt+E): texto de la accesibilidad en Windows, OCR de la pantalla alrededor del puntero en KDE.",
+        "pointer_needs_kde": "no disponible en este escritorio: necesita KDE Plasma en Wayland",
         "builtin_label": "integrado en Windows",
         "builtin_app_label": "integrado en la aplicación",
         "win_langs_hint": "Ejecute de nuevo el instalador de Tesseract y seleccione los datos de idioma adicionales (ej. italiano).",
@@ -586,6 +594,19 @@ def check_system_dependencies(lang: str | None = None) -> bool:
                     msg["desc_ocr_missing_summary"],
                 )
             )
+
+    # reading under the pointer: UI Automation on Windows, KWin + Spectacle on KDE Plasma
+    if is_windows:
+        logger.info(f"  ✓ read under the pointer ({msg['builtin_label']})")
+        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_pointer']}")
+    else:
+        from .kde_pointer import KWinPointerLocator
+
+        if KWinPointerLocator().available():
+            logger.info("  ✓ read under the pointer (KWin)")
+        else:
+            logger.info(f"  ⚠ read under the pointer: {msg['pointer_needs_kde']}")
+        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_pointer']}")
 
     # Summary & Installation instructions
     if missing_required or missing_optional or missing_models:

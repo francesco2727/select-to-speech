@@ -20,6 +20,13 @@ from .selection_listener import create_selection_listener
 from .tts_engine import get_tts_engine
 from .audio_player import AudioPlayer
 from .ocr_engine import OcrEngine, ocr_missing_message
+from .pointer_reader import (
+    OcrUnavailable,
+    PointerReader,
+    PointerUnavailable,
+    make_tesseract_ocr,
+    pointer_unavailable_message,
+)
 from .screen_capture import ScreenCapture
 from .sound_feedback import SoundFeedback
 
@@ -111,6 +118,7 @@ class SelectToSpeechApp:
         self.should_exit = False
         self._process_thread: Optional[threading.Thread] = None
         self._ocr_thread: Optional[threading.Thread] = None
+        self._pointer_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._shortcut_lock = threading.Lock()
         self._reading_lock = threading.Lock()
@@ -161,11 +169,13 @@ class SelectToSpeechApp:
             on_pause=self._on_pause_pressed,
             on_stop=self._on_stop_pressed,
             on_ocr=self._on_ocr_pressed,
+            on_pointer=self._on_pointer_pressed,
             modifier=keys.modifier_key,
             trigger_key=keys.trigger_key,
             pause_key=keys.pause_key,
             stop_key=keys.stop_key,
             ocr_key=keys.ocr_key,
+            pointer_key=keys.pointer_key,
         )
 
     def _signal_handler(self, signum, frame) -> None:
@@ -489,6 +499,82 @@ class SelectToSpeechApp:
 
         self._ocr_thread = threading.Thread(target=_capture_and_read, daemon=True)
         self._ocr_thread.start()
+
+    @staticmethod
+    def _runtime_file(name: str) -> Path:
+        """A scratch file for screen photographs, private to the user where possible."""
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+        return Path(runtime_dir) / name
+
+    def _make_pointer_reader(self) -> Optional[PointerReader]:
+        """The reader for this desktop, or None where the pointer cannot be located."""
+        ocr = make_tesseract_ocr(
+            self.ocr_engine,
+            lambda: self._runtime_file("select_to_speech_pointer.png"),
+            lambda: self.config.ocr.language,
+        )
+        if sys.platform == "win32":
+            from .windows.pointer import WindowsAccessibility, WindowsScreen
+
+            return PointerReader(WindowsScreen(), ocr, WindowsAccessibility())
+
+        from .kde_pointer import KdeScreen, is_kde_wayland
+
+        if not is_kde_wayland():
+            return None
+        return PointerReader(
+            KdeScreen(self._runtime_file("select_to_speech_screen.png")), ocr
+        )
+
+    def _speak_notice(self, text: str) -> None:
+        language = self.config.voice.language
+        self._on_text_selected(text, play_feedback=False, language=language)
+
+    def _on_pointer_pressed(self) -> None:
+        """Callback when the read-under-the-pointer shortcut is pressed"""
+        if self._pointer_thread and self._pointer_thread.is_alive():
+            logger.info("Reading under the pointer already in progress, ignoring the shortcut.")
+            return
+
+        logger.info("Read-under-the-pointer shortcut triggered...")
+        feedback = getattr(self.config.audio, "sound_feedback", True)
+        if feedback:
+            SoundFeedback.play_ocr_start()
+
+        def _read_under_pointer():
+            try:
+                reader = self._make_pointer_reader()
+                if reader is None:
+                    raise PointerUnavailable("no way to locate the pointer on this desktop")
+                reading = reader.read()
+            except PointerUnavailable as e:
+                logger.warning(f"Cannot read under the pointer: {e}")
+                self._speak_notice(pointer_unavailable_message(self.config.voice.language))
+                return
+            except OcrUnavailable as e:
+                logger.warning(f"Cannot read under the pointer: {e}")
+                self._speak_notice(ocr_missing_message(self.config.voice.language))
+                return
+            except Exception as e:
+                logger.error(f"Error reading under the pointer: {e}", exc_info=True)
+                if feedback:
+                    SoundFeedback.play_error()
+                return
+
+            if reading is None:
+                logger.info("No text under the pointer")
+                if feedback:
+                    SoundFeedback.play_error()
+                return
+            logger.info(
+                f"Text under the pointer ({len(reading.text)} chars, {reading.source}), reading..."
+            )
+            self._on_text_selected(reading.text, play_feedback=False)
+
+        self._pointer_thread = threading.Thread(
+            target=_read_under_pointer, daemon=True, name="Pointer-Reader"
+        )
+        self._pointer_thread.start()
 
     def _run_synthesis(
         self,
