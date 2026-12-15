@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [v0.6.0] - 2026-12-15
 
 ### Added
 - **Windows Port, Daemon Foundations**: first step of the Windows 10/11 port; nothing changes on Linux. On Windows the daemon keeps its files under one per-user root, `%LOCALAPPDATA%\select-to-speech\` (`config\config.yaml`, `data\voices`, `state\app.log`), and serves the API on `127.0.0.1` instead of a Unix socket, which Windows cannot offer to the GUI. A TCP port can be reached by any local program and by web pages, so the daemon picks a free port and a random token at every start, publishes both in `state\ipc.json`, and rejects every request without the `X-STS-Token` header or with a `Host` other than its own address. A named mutex keeps two daemons from starting together. `select-to-speech --check` has a Windows branch (no `wl-paste`, libpulse or Wayland capture tools; `winget` hints for Tesseract) in the four languages, and reads the CPU name from the registry. Screen capture on Windows comes in the next steps.
