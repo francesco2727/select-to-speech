@@ -65,7 +65,7 @@ def test_process_text(mock_app):
         mock_app.audio_player.play_stream.assert_called_once()
 
 
-def _drain(audio_queue, pitch=1.0):
+def _drain(audio_queue, **_tone):
     """Stand-in for AudioPlayer.play_stream: wait for the end of the synthesis."""
     while audio_queue.get(timeout=5) is not None:
         pass

@@ -140,7 +140,8 @@ def test_speed_and_volume_are_applied():
 
     assert backend.calls[0][0] == ZIRA.id
     assert backend.calls[0][2] == rate_from_speed(2.0)
-    assert chunks[0][0].max() == pytest.approx(1.0)  # amplified, then clipped
+    # Amplified, with the peaks rounded just below full scale instead of cut
+    assert 0.99 < chunks[0][0].max() <= 1.0
 
 
 def test_stop_takes_effect_between_pieces():

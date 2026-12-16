@@ -32,7 +32,12 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
    - A missing model is downloaded on first use. Every voice download goes through `voice_manager.DownloadTracker` (`try_begin()` refuses a second one), so `GET /download_status` shows it whoever started it. Engines call `self._announce_download(name, failed)` around it: the app sets `download_notice` to show a desktop notification (Linux).
 5. **Streaming Playback, Pitch Shift & Ducking (`audio_player.py` & `sound_feedback.py`)**:
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
-   - Pitch shifting uses `pedalboard` (`Pedalboard([PitchShift(...)])`) when `pitch != 1.0`.
+   - Pitch, bass and treble are one `pedalboard` board built by `AudioPlayer._tone_board()` (`PitchShift`, `LowShelfFilter`, `HighShelfFilter`), only with the effects that are not neutral.
+6. **Sentence shaping (`audio_shaping.py`)**, in the worker of `_SherpaEngine.synthesize_stream`, on the audio of each sentence:
+   - **Speed**: every engine class has a `SPEED = SpeedResponse(points, base)` with the measured response of its model (speed asked → speed obtained). `plan(speed)` returns the speed to ask the model and the stretch left for `time_stretch` (pedalboard). Never pass `audio.speed` to a model directly; a new engine needs its own measured curve (count speech only, without the silence at the edges).
+   - `trim_silence` cuts the model's own silence, then `with_pause` appends `audio.sentence_pause / speed`.
+   - `VolumeLeveler` (per voice key, `audio.normalize_volume`) and `apply_volume` (soft limiter, no hard clipping).
+   - The app gives the engine the audio settings in `engine.audio_config` (`main.py`, at start and on every config change).
    - `AudioDucker` lowers background application sink-inputs via `pulsectl` on a dedicated daemon worker thread (`AudioDucker-Worker`) to avoid PulseAudio/PipeWire connection leaks, skipping its own process via `_is_own_sink_input()`.
 
 ## 2. Conventions & Safeguards

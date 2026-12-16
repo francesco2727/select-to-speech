@@ -156,27 +156,17 @@ def test_supertonic_is_given_text_a_sentence_at_a_time(fake_espeak):
     assert fake_espeak.selected == []  # no phonemes: the model reads the characters
 
 
-def test_supertonic_cuts_the_silence_around_a_sentence():
-    """The model pads every generation with long silence: a sentence at a time,
-    that would be a pause of over a second at each full stop."""
-    engine, _calls = _engine_with_fake_tts()
-    rate = 44100
-    padded = np.concatenate(
-        [np.zeros(rate // 2), np.full(rate, 0.5), np.zeros(rate)]
-    ).astype(np.float32)
+def test_supertonic_speed_1_asks_the_model_for_more():
+    """At its own speed 1 the model reads slower than the other engines, and it
+    follows a speed only up to 1.5: the rest is done by stretching the audio."""
+    from select_to_speech.tts_engine import SupertonicEngine
 
-    def fake_generate(text, gen_config, callback=None):
-        callback(padded, 1.0)
+    asked, stretch = SupertonicEngine.SPEED.plan(1.0)
+    assert asked == pytest.approx(1.15, abs=0.01) and stretch == 1.0
 
-    engine.tts.generate.side_effect = fake_generate
-    ((audio, _rate),) = list(engine.synthesize_stream("Una frase.", "it"))
-    lead = int(engine.LEAD_SILENCE * rate)
-    trail = int(engine.TRAIL_SILENCE * rate)
-    assert len(audio) == lead + rate + trail
-    assert audio[lead] == 0.5 and audio[lead - 1] == 0 and audio[lead + rate] == 0
-
-    # Silence only (nothing to speak) is left as it is
-    assert len(engine._trim_samples(np.zeros(100, dtype=np.float32), rate)) == 100
+    asked, stretch = SupertonicEngine.SPEED.plan(2.0)
+    assert asked == 1.5
+    assert stretch == pytest.approx(2.0 * 1.164 / 1.53, abs=0.02)
 
 
 def test_supertonic_stops_between_sentences():

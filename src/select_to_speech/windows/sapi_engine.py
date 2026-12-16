@@ -17,6 +17,7 @@ from typing import Any, Iterator, Optional, Tuple
 
 import numpy as np
 
+from ..audio_shaping import apply_volume
 from ..config import VoiceConfig
 from ..tts_engine import BaseTTSEngine
 
@@ -317,9 +318,7 @@ class WindowsVoiceEngine(BaseTTSEngine):
             )
             if len(samples) == 0:
                 continue
-            if volume != 1.0:
-                samples = np.clip(samples * volume, -1.0, 1.0)
-            yield samples, sample_rate
+            yield apply_volume(samples, volume), sample_rate
 
     def stop(self) -> None:
         logger.info("Windows voice engine stopped")
