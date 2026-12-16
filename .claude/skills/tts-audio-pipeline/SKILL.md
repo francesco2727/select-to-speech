@@ -33,6 +33,7 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
 5. **Streaming Playback, Pitch Shift & Ducking (`audio_player.py` & `sound_feedback.py`)**:
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
    - Pitch, bass and treble are one `pedalboard` board built by `AudioPlayer._tone_board()` (`PitchShift`, `LowShelfFilter`, `HighShelfFilter`), only with the effects that are not neutral.
+   - **Numbers (`number_words.py`)**: only `SupertonicEngine.preprocess_text` writes numbers out in words (`prepare` before the symbol expansion, `spell_numbers` after it, with `num2words`); Kokoro and Piper leave digits to espeak-ng. An engine that gives its model text instead of phonemes must do the same.
 6. **Sentence shaping (`audio_shaping.py`)**, in the worker of `_SherpaEngine.synthesize_stream`, on the audio of each sentence:
    - **Speed**: every engine class has a `SPEED = SpeedResponse(points, base)` with the measured response of its model (speed asked → speed obtained). `plan(speed)` returns the speed to ask the model and the stretch left for `time_stretch` (pedalboard). Never pass `audio.speed` to a model directly; a new engine needs its own measured curve (count speech only, without the silence at the edges).
    - `trim_silence` cuts the model's own silence, then `with_pause` appends `audio.sentence_pause / speed`.

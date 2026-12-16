@@ -49,6 +49,7 @@ NUITKA_FLAGS=(
     --include-package=urllib3
     --include-package=certifi
     --include-package=espeakng_loader
+    --include-package=num2words
     --include-package-data=emoji
     --include-package-data=espeakng_loader
     --include-package-data=select_to_speech

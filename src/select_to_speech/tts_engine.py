@@ -1175,6 +1175,16 @@ class SupertonicEngine(_SherpaEngine):
         super().__init__(voice_config)
         self.tts = None
 
+    def preprocess_text(self, text: str, language: Optional[str] = None) -> str:
+        """Symbols in words, and numbers too: the model reads the characters it
+        is given, and with digits it loses parts of years, decimals and times
+        (Kokoro and Piper have them read by espeak-ng)."""
+        from . import number_words
+
+        text = number_words.prepare(text, language)
+        text = super().preprocess_text(text, language)
+        return number_words.spell_numbers(text, language)
+
     def update_config(self, voice_config: VoiceConfig) -> None:
         with self._lock:
             old = self.voice_config
