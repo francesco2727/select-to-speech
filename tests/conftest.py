@@ -38,3 +38,44 @@ def _neutral_desktop_session(monkeypatch):
     desktop, no locale. A test that needs one sets the variables itself."""
     for var in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "LC_ALL", "LC_MESSAGES", "LANG"):
         monkeypatch.delenv(var, raising=False)
+
+
+class FakeEspeak:
+    """espeak-ng for tests: the "phonemes" of a text are the text itself, one
+    clause per sentence. Records the voices it was asked for."""
+
+    def __init__(self, voices=None):
+        self.voices = voices  # None: every voice exists
+        self.selected = []
+
+    def set_voice(self, voice):
+        if self.voices is not None and voice not in self.voices:
+            return False
+        self.selected.append(voice)
+        return True
+
+    def clauses(self, text):
+        import re
+
+        return [
+            (part.rstrip(".!?,;: "), part)
+            for part in re.split(r"(?<=[.!?,;:])\s+", text)
+            if part.strip()
+        ]
+
+
+@pytest.fixture(autouse=True)
+def fake_espeak(monkeypatch):
+    """The engines phonemize with a fake espeak-ng: a test of the Sherpa engines
+    must not depend on the espeak-ng data of the machine. A test of the real
+    library builds its own ``EspeakPhonemizer``."""
+    from select_to_speech import phonemizer
+
+    from select_to_speech import system_check
+
+    fake = FakeEspeak()
+    monkeypatch.setattr(phonemizer, "_shared", phonemizer.EspeakPhonemizer(fake))
+    # --check loads the real library, which a test pretending to be on another
+    # platform cannot do
+    monkeypatch.setattr(system_check, "_check_espeak", lambda: True)
+    return fake

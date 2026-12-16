@@ -48,7 +48,9 @@ NUITKA_FLAGS=(
     --include-package=requests
     --include-package=urllib3
     --include-package=certifi
+    --include-package=espeakng_loader
     --include-package-data=emoji
+    --include-package-data=espeakng_loader
     --include-package-data=select_to_speech
     --include-package-data=certifi
     --output-dir="$BUILD_DIR"
@@ -60,5 +62,11 @@ rm -rf "$BUILD_DIR/entrypoint.dist" "$OUT_DIR"
 
 mkdir -p "$(dirname "$OUT_DIR")"
 mv "$BUILD_DIR/entrypoint.dist" "$OUT_DIR"
+
+# espeak-ng (the phonemes of the Kokoro and Piper voices) is loaded with ctypes from
+# the espeakng_loader package: Nuitka copies the data of the package, not its library.
+ESPEAK_DIR="$("$PYTHON" -c 'import espeakng_loader, os; print(os.path.dirname(espeakng_loader.__file__))')"
+cp "$ESPEAK_DIR/libespeak-ng.so" "$OUT_DIR/espeakng_loader/"
+test -d "$OUT_DIR/espeakng_loader/espeak-ng-data"
 
 echo "Backend built in $OUT_DIR ($(du -sh "$OUT_DIR" | cut -f1))"

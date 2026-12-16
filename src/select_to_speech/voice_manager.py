@@ -144,7 +144,6 @@ def is_kokoro_installed(model_id: str = "kokoro-multi-lang-v1_0") -> bool:
         KOKORO_MODELS[model_id]["model_file"],
         "voices.bin",
         "tokens.txt",
-        "espeak-ng-data",
     ]
     return all((model_dir / f).exists() for f in required)
 
@@ -466,8 +465,33 @@ def is_piper_installed(key: str, precision: str = DEFAULT_PIPER_PRECISION) -> bo
     return (
         piper_model_file(model_dir) is not None
         and (model_dir / "tokens.txt").exists()
-        and (model_dir / "espeak-ng-data").is_dir()
     )
+
+
+def piper_espeak_voice(key: str, model_file: Path) -> Optional[str]:
+    """espeak-ng voice that phonemizes a Piper voice, or None if the model takes text.
+
+    Read from the ``.onnx.json`` that comes with every voice; without it, the
+    language of the voice key (``it_IT-paola-medium`` → ``it``) is assumed.
+    """
+    for config_file in sorted(model_file.parent.glob("*.onnx.json")):
+        try:
+            config = json.loads(config_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.warning("Piper voice config %s not readable: %s", config_file, exc)
+            continue
+        if config.get("phoneme_type", "espeak") != "espeak":
+            return None
+        voice = (config.get("espeak") or {}).get("voice")
+        if voice:
+            return str(voice)
+    fallback = key.split("-")[0].split("_")[0].lower()
+    logger.warning(
+        "Piper voice %s has no usable .onnx.json: assuming espeak-ng voice '%s'",
+        key,
+        fallback,
+    )
+    return fallback
 
 
 def download_piper(

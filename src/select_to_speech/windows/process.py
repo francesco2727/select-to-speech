@@ -29,3 +29,25 @@ def wait_for_exit(pid: int, timeout: float, kernel32: Optional[Any] = None) -> b
         return result == WAIT_OBJECT_0
     finally:
         kernel32.CloseHandle(handle)
+
+
+def short_path(path: str, kernel32: Optional[Any] = None) -> str:
+    """The 8.3 form of a path, for C libraries that only take ANSI paths.
+
+    Returns the path unchanged when the volume has no short names.
+    """
+    if kernel32 is None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetShortPathNameW.restype = ctypes.c_uint32
+        kernel32.GetShortPathNameW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+        ]
+    size = kernel32.GetShortPathNameW(path, None, 0)
+    if not size:
+        return path
+    buffer = ctypes.create_unicode_buffer(size)
+    if not kernel32.GetShortPathNameW(path, buffer, size):
+        return path
+    return buffer.value

@@ -37,6 +37,8 @@ if [ -n "$missing" ]; then echo "UNRESOLVED LIBRARIES:"; echo "$missing"; fail=1
 select-to-speech --help >/dev/null
 select-to-speech --check --lang en >/tmp/check.log 2>&1 || true   # no voice model in CI: non-zero is expected
 grep -q "SYSTEM DEPENDENCIES CHECK" /tmp/check.log
+# espeak-ng is shipped inside the backend: without it Kokoro and Piper cannot speak
+grep -q "✓ espeak-ng" /tmp/check.log || { echo "espeak-ng does not load"; cat /tmp/check.log; fail=1; }
 select-to-speech --audio-devices >/dev/null 2>&1 || { echo "--audio-devices failed"; fail=1; }
 
 # Daemon: start headless (Xvfb for pynput's X backend), wait for /status, stop it.
