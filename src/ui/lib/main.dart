@@ -141,6 +141,13 @@ Future<Color?> _detectLinuxSystemAccentColor() async {
 
 Process? pythonBackend;
 bool _shuttingDown = false;
+
+/// True in a GNOME session (`XDG_CURRENT_DESKTOP` such as `ubuntu:GNOME`).
+bool _isGnomeDesktop() {
+  final desktops = Platform.environment['XDG_CURRENT_DESKTOP'] ?? '';
+  return desktops.split(':').any((d) => d.trim().toLowerCase() == 'gnome');
+}
+
 String? _backendPath;
 int _restartCount = 0;
 DateTime? _firstRestartTime;
@@ -522,6 +529,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Shortcuts the backend could not register: action (`play`, `pause`, `stop`,
   /// `ocr`) -> reason (`in_use`, `unsupported`, `error`). Only Windows reports any.
   Map<String, String> hotkeyErrors = {};
+
+  /// Shortcuts held by the desktop (GNOME/KDE on Wayland), changed in its
+  /// settings: {configurable: bool, keys: {play: [Alt, T], ...}}, or null.
+  Map<String, dynamic>? desktopShortcuts;
   List<Map<String, dynamic>> availableModels = [];
   Map<String, dynamic>? hardwareInfo;
 
@@ -545,6 +556,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   String punctDownloadStatus = 'idle';
 
   Timer? _saveTimer;
+  // Watches for voice downloads that the settings did not start (a reading
+  // whose voice is missing downloads it), so that their progress shows here too
+  Timer? _downloadWatchTimer;
 
   static const Map<String, Map<String, String>> translations = {
     'en': {
@@ -588,6 +602,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           'This key cannot be used as a shortcut. Choose another one.',
       'hotkey_error':
           'The shortcut could not be registered, so it does not work. Choose another key.',
+      'hotkey_needs_portal':
+          'This version of GNOME lets applications have global shortcuts only from GNOME 48 on: here the shortcut works only in X11 applications.',
+      'hotkey_rejected':
+          'The shortcut was not allowed by the desktop, so it does not work. Allow it in GNOME Settings → Apps → Select to Speech, or on KDE in System Settings → Keyboard → Shortcuts.',
+      'hotkey_desktop_key':
+          'The desktop keeps another key for this shortcut, so the one set here does not work. Change it in GNOME Settings → Apps → Select to Speech, or on KDE in System Settings → Keyboard → Shortcuts.',
       'general_settings': 'General Settings',
       'appearance': 'Appearance',
       'performance': 'Performance',
@@ -645,7 +665,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       'theme_dark': 'Dark',
       'theme_light': 'Light',
       'theme_system': 'System Default',
-      'press_a_key': 'Press a key...',
+      'press_a_key': 'Press the shortcut (e.g. Ctrl+Alt+R)...',
+      'desktop_shortcuts_info':
+          'On this desktop the shortcuts are held by the system, which keeps its own keys: these are the ones it uses. Change them in the system settings.',
+      'open_system_shortcuts': 'Open system settings',
+      'desktop_shortcuts_where':
+          'Change them in GNOME Settings → Apps → Select to Speech, or on KDE in System Settings → Keyboard → Shortcuts.',
+      'shortcut_not_set': 'No key',
       'no_ocr_langs':
           'No Tesseract languages found. Please install language packages.',
       'ocr_not_installed':
@@ -706,6 +732,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Questo tasto non può essere usato come scorciatoia. Scegline un altro.',
       'hotkey_error':
           'Non è stato possibile registrare la scorciatoia, che quindi non funziona. Scegli un altro tasto.',
+      'hotkey_needs_portal':
+          'Questa versione di GNOME permette alle applicazioni le scorciatoie globali solo da GNOME 48: qui la scorciatoia funziona solo nelle applicazioni X11.',
+      'hotkey_rejected':
+          'La scorciatoia non è stata permessa dal desktop, quindi non funziona. Permettila in Impostazioni di GNOME → App → Select to Speech, oppure su KDE in Impostazioni di sistema → Tastiera → Scorciatoie.',
+      'hotkey_desktop_key':
+          'Il desktop tiene un altro tasto per questa scorciatoia, quindi quello impostato qui non funziona. Cambialo in Impostazioni di GNOME → App → Select to Speech, oppure su KDE in Impostazioni di sistema → Tastiera → Scorciatoie.',
       'general_settings': 'Impostazioni Generali',
       'appearance': 'Aspetto',
       'performance': 'Prestazioni',
@@ -763,7 +795,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       'theme_dark': 'Scuro',
       'theme_light': 'Chiaro',
       'theme_system': 'Predefinito di Sistema',
-      'press_a_key': 'Premi un tasto...',
+      'press_a_key': 'Premi la scorciatoia (es. Ctrl+Alt+R)...',
+      'desktop_shortcuts_info':
+          'Su questo desktop le scorciatoie sono gestite dal sistema, che tiene i suoi tasti: questi sono quelli che usa. Cambiali nelle impostazioni di sistema.',
+      'open_system_shortcuts': 'Apri le impostazioni di sistema',
+      'desktop_shortcuts_where':
+          'Cambiale in Impostazioni di GNOME → App → Select to Speech, oppure su KDE in Impostazioni di sistema → Tastiera → Scorciatoie.',
+      'shortcut_not_set': 'Nessun tasto',
       'no_ocr_langs':
           'Nessuna lingua trovata per Tesseract. Installa i pacchetti lingua.',
       'ocr_not_installed':
@@ -824,6 +862,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Esta tecla no se puede usar como atajo. Elige otra.',
       'hotkey_error':
           'No se pudo registrar el atajo, por lo que no funciona. Elige otra tecla.',
+      'hotkey_needs_portal':
+          'Esta versión de GNOME solo permite atajos globales a las aplicaciones a partir de GNOME 48: aquí el atajo solo funciona en aplicaciones X11.',
+      'hotkey_rejected':
+          'El escritorio no permitió el atajo, así que no funciona. Permítelo en Configuración de GNOME → Aplicaciones → Select to Speech, o en KDE en Preferencias del sistema → Teclado → Atajos de teclado.',
+      'hotkey_desktop_key':
+          'El escritorio mantiene otra tecla para este atajo, así que la configurada aquí no funciona. Cámbiala en Configuración de GNOME → Aplicaciones → Select to Speech, o en KDE en Preferencias del sistema → Teclado → Atajos de teclado.',
       'general_settings': 'Ajustes Generales',
       'appearance': 'Apariencia',
       'performance': 'Rendimiento',
@@ -881,7 +925,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       'theme_dark': 'Oscuro',
       'theme_light': 'Claro',
       'theme_system': 'Predeterminado del Sistema',
-      'press_a_key': 'Presiona una tecla...',
+      'press_a_key': 'Pulsa el atajo (p. ej. Ctrl+Alt+R)...',
+      'desktop_shortcuts_info':
+          'En este escritorio los atajos los gestiona el sistema, que mantiene sus propias teclas: estas son las que usa. Cámbialas en la configuración del sistema.',
+      'open_system_shortcuts': 'Abrir la configuración del sistema',
+      'desktop_shortcuts_where':
+          'Cámbialos en Configuración de GNOME → Aplicaciones → Select to Speech, o en KDE en Preferencias del sistema → Teclado → Atajos de teclado.',
+      'shortcut_not_set': 'Sin tecla',
       'no_ocr_langs':
           'No se encontraron idiomas de Tesseract. Por favor instala los paquetes de idioma.',
       'ocr_not_installed':
@@ -942,6 +992,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Cette touche ne peut pas servir de raccourci. Choisissez-en une autre.',
       'hotkey_error':
           'Le raccourci n\'a pas pu être enregistré et ne fonctionne donc pas. Choisissez une autre touche.',
+      'hotkey_needs_portal':
+          'Cette version de GNOME ne permet les raccourcis globaux aux applications qu\'à partir de GNOME 48 : ici le raccourci ne fonctionne que dans les applications X11.',
+      'hotkey_rejected':
+          'Le raccourci n\'a pas été autorisé par le bureau, il ne fonctionne donc pas. Autorisez-le dans Paramètres de GNOME → Applications → Select to Speech, ou sous KDE dans Configuration du système → Clavier → Raccourcis.',
+      'hotkey_desktop_key':
+          'Le bureau garde une autre touche pour ce raccourci, celle définie ici ne fonctionne donc pas. Changez-la dans Paramètres de GNOME → Applications → Select to Speech, ou sous KDE dans Configuration du système → Clavier → Raccourcis.',
       'general_settings': 'Paramètres Généraux',
       'appearance': 'Apparence',
       'performance': 'Performances',
@@ -1000,7 +1056,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       'theme_dark': 'Sombre',
       'theme_light': 'Clair',
       'theme_system': 'Par Défaut du Système',
-      'press_a_key': 'Appuyez sur une touche...',
+      'press_a_key': 'Appuyez sur le raccourci (ex. Ctrl+Alt+R)...',
+      'desktop_shortcuts_info':
+          'Sur ce bureau, les raccourcis sont gérés par le système, qui garde ses propres touches : voici celles qu\'il utilise. Changez-les dans les paramètres du système.',
+      'open_system_shortcuts': 'Ouvrir les paramètres du système',
+      'desktop_shortcuts_where':
+          'Changez-les dans Paramètres de GNOME → Applications → Select to Speech, ou sous KDE dans Configuration du système → Clavier → Raccourcis.',
+      'shortcut_not_set': 'Aucune touche',
       'no_ocr_langs':
           'Aucune langue Tesseract trouvée. Veuillez installer les paquets de langue.',
       'ocr_not_installed':
@@ -1052,6 +1114,60 @@ class _SettingsScreenState extends State<SettingsScreen>
     _initTray();
     _initTaskbarThemeWatcher();
     _fetchData();
+    _downloadWatchTimer = Timer.periodic(
+        const Duration(seconds: 2), (_) => _adoptRunningDownload());
+  }
+
+  /// Follows a download started elsewhere (by a reading): progress bar and the
+  /// final message then work as for a download started from here.
+  Future<void> _adoptRunningDownload() async {
+    if (isDownloading || config == null) return;
+    try {
+      final res =
+          await apiClient.get(Uri.parse('http://localhost/download_status'));
+      if (!mounted || isDownloading || res.statusCode != 200) return;
+      final data = jsonDecode(res.body);
+      if (data['status'] != 'downloading') return;
+      setState(() {
+        isDownloading = true;
+        downloadStatus = 'downloading';
+        downloadError = null;
+        downloadEngine = data['engine'] as String?;
+        downloadModelId = data['model_id'] as String?;
+        downloadProgress = (data['progress'] as num? ?? 0).toDouble() / 100.0;
+      });
+      _pollDownloadStatus();
+    } catch (_) {
+      // Backend not reachable right now: try again at the next tick
+    }
+  }
+
+  /// Re-reads whether the selected model is installed and the downloaded
+  /// models: they change behind the window's back (a reading downloads its
+  /// voice, `select-to-speech --download`).
+  Future<void> _refreshModelState() async {
+    if (config == null || isDownloading) return;
+    final selectedModel =
+        config!['voice']?['model'] ?? 'kokoro-multi-lang-v1_0';
+    try {
+      final res = await apiClient.get(Uri.parse(
+          'http://localhost/model_installed?model_id=$selectedModel'));
+      if (!mounted || res.statusCode != 200) return;
+      final installed = jsonDecode(res.body)['installed'] ?? true;
+      if (installed != isModelInstalled) {
+        setState(() => isModelInstalled = installed);
+      }
+    } catch (e) {
+      debugPrint('Error reading the model state: $e');
+    }
+    await _refreshVoices();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    // The window is shown again (from the tray or `--settings`)
+    if (state == AppLifecycleState.resumed) _refreshModelState();
   }
 
   /// Tray icon asset: white on a dark panel, black on a light one.
@@ -1059,6 +1175,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// A 128 px PNG rendered from the matching SVG: on Linux the icon is sent to
   /// the panel as a StatusNotifierItem pixmap and the panel scales it.
   String _trayIconAsset() {
+    // GNOME's top bar is dark whatever the theme of the applications.
+    if (Platform.isLinux && _isGnomeDesktop()) {
+      return 'images/select_to_speech_tray_icon_light.png';
+    }
     // Windows has a theme for the taskbar apart from the one of the
     // applications, which is what the platform brightness reports.
     final dark = _taskbarUsesLightTheme != null
@@ -1364,8 +1484,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                   backgroundColor: cs.errorContainer,
                 ),
               );
+            } else if (downloadStatus == 'idle') {
+              // The backend was restarted during the download: it is gone
+              isDownloading = false;
             }
           });
+          if (downloadStatus == 'idle') _refreshModelState();
         }
       } catch (e) {
         // Ignore network errors during polling
@@ -1573,7 +1697,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final res = await apiClient.get(Uri.parse('http://localhost/status'));
       if (res.statusCode != 200 || !mounted) return;
-      final errors = jsonDecode(res.body)['hotkey_errors'];
+      final body = jsonDecode(res.body);
+      final errors = body['hotkey_errors'];
+      final desktop = body['desktop_shortcuts'];
+      final desktopMap =
+          desktop is Map ? Map<String, dynamic>.from(desktop) : null;
+      if (jsonEncode(desktopMap) != jsonEncode(desktopShortcuts)) {
+        setState(() => desktopShortcuts = desktopMap);
+      }
       final found = <String, String>{
         if (errors is Map)
           for (final entry in errors.entries)
@@ -1599,6 +1730,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _downloadWatchTimer?.cancel();
     final hasPendingSave = _saveTimer?.isActive ?? false;
     _saveTimer?.cancel();
     if (hasPendingSave) _saveConfigSilent();
@@ -2810,8 +2942,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildKeyboardTab() {
-    final modifierVal =
-        (config!['keyboard']['modifier_key'] ?? 'alt').toString();
+    final desktop = desktopShortcuts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2819,29 +2950,101 @@ class _SettingsScreenState extends State<SettingsScreen>
           title: t('keyboard_shortcuts'),
           icon: Icons.keyboard_command_key_rounded,
           staggerIndex: 0,
-          children: [
-            _buildDropdown(
-              t('modifier_key'),
-              'keyboard',
-              'modifier_key',
-              ['alt', 'ctrl', 'shift', 'super'],
-            ),
-            const SizedBox(height: 20),
-            _buildTextField(
-                t('trigger_key'), 'keyboard', 'trigger_key', modifierVal),
-            const SizedBox(height: 16),
-            _buildTextField(
-                t('pause_key'), 'keyboard', 'pause_key', modifierVal),
-            const SizedBox(height: 16),
-            _buildTextField(t('stop_key'), 'keyboard', 'stop_key', modifierVal),
-            const SizedBox(height: 16),
-            _buildTextField(t('ocr_key'), 'keyboard', 'ocr_key', modifierVal),
-            const SizedBox(height: 16),
-            _buildTextField(
-                t('pointer_key'), 'keyboard', 'pointer_key', modifierVal),
-          ],
+          children: desktop != null
+              ? _buildDesktopShortcuts(desktop)
+              : [
+                  _buildTextField(t('trigger_key'), 'keyboard', 'trigger_key'),
+                  const SizedBox(height: 16),
+                  _buildTextField(t('pause_key'), 'keyboard', 'pause_key'),
+                  const SizedBox(height: 16),
+                  _buildTextField(t('stop_key'), 'keyboard', 'stop_key'),
+                  const SizedBox(height: 16),
+                  _buildTextField(t('ocr_key'), 'keyboard', 'ocr_key'),
+                  const SizedBox(height: 16),
+                  _buildTextField(t('pointer_key'), 'keyboard', 'pointer_key'),
+                ],
         ),
       ],
+    );
+  }
+
+  /// GNOME/KDE on Wayland: the desktop holds the shortcuts and keeps its own
+  /// keys, so they are shown read-only, with the way to its settings.
+  List<Widget> _buildDesktopShortcuts(Map<String, dynamic> desktop) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final keys = desktop['keys'] is Map
+        ? Map<String, dynamic>.from(desktop['keys'])
+        : <String, dynamic>{};
+    const rows = [
+      ('trigger_key', 'play'),
+      ('pause_key', 'pause'),
+      ('stop_key', 'stop'),
+      ('ocr_key', 'ocr'),
+      ('pointer_key', 'pointer'),
+    ];
+    return [
+      Text(
+        t('desktop_shortcuts_info'),
+        style: textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+      ),
+      const SizedBox(height: 16),
+      for (final (key, action) in rows)
+        if (keys.containsKey(action))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildFieldLabel(t(key)),
+                _KeycapRow(
+                  labels: [
+                    for (final label in (keys[action] as List? ?? const []))
+                      label.toString(),
+                  ],
+                  emptyLabel: t('shortcut_not_set'),
+                ),
+                if (hotkeyErrors[action] != null &&
+                    hotkeyErrors[action] != 'desktop_key')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _hotkeyErrorText(key)!,
+                      style: textTheme.bodySmall?.copyWith(color: cs.error),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      const SizedBox(height: 4),
+      if (desktop['configurable'] == true)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.tonalIcon(
+            onPressed: _openSystemShortcuts,
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: Text(t('open_system_shortcuts')),
+          ),
+        )
+      else
+        Text(
+          t('desktop_shortcuts_where'),
+          style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+    ];
+  }
+
+  Future<void> _openSystemShortcuts() async {
+    try {
+      final res = await apiClient
+          .post(Uri.parse('http://localhost/configure_shortcuts'));
+      if (res.statusCode == 200 || !mounted) return;
+    } catch (e) {
+      debugPrint('Error opening the system shortcuts: $e');
+      if (!mounted) return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(t('desktop_shortcuts_where'))),
     );
   }
 
@@ -3197,14 +3400,20 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Keys of the shortcuts added after a config.yaml may have been written.
   static const _defaultShortcutKeys = {'ocr_key': 'r', 'pointer_key': 'e'};
 
-  Widget _buildTextField(
-      String label, String section, String key, String modifierKey) {
+  Widget _buildTextField(String label, String section, String key) {
+    final values = config![section];
+    // Each action may have its own modifier; without one it uses modifier_key
+    final modifierField = key.replaceAll('_key', '_modifier');
+    final modifier =
+        (values[modifierField] ?? values['modifier_key'] ?? 'alt').toString();
     return ShortcutRecorderWidget(
       label: label,
-      modifierKey: modifierKey,
-      initialValue:
-          (config![section][key] ?? _defaultShortcutKeys[key] ?? '').toString(),
-      onChanged: (val) => _updateNestedConfig(section, key, val),
+      modifierKey: modifier,
+      initialValue: (values[key] ?? _defaultShortcutKeys[key] ?? '').toString(),
+      onChanged: (newModifier, newKey) {
+        setState(() => values[modifierField] = newModifier);
+        _updateNestedConfig(section, key, newKey);
+      },
       promptText: t('press_a_key'),
       errorText: _hotkeyErrorText(key),
     );
@@ -3225,6 +3434,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     return t(switch (reason) {
       'in_use' => 'hotkey_in_use',
       'unsupported' => 'hotkey_unsupported',
+      'needs_portal' => 'hotkey_needs_portal',
+      'rejected' => 'hotkey_rejected',
+      'desktop_key' => 'hotkey_desktop_key',
       _ => 'hotkey_error',
     });
   }
@@ -3368,7 +3580,9 @@ class ShortcutRecorderWidget extends StatefulWidget {
   final String label;
   final String modifierKey;
   final String initialValue;
-  final ValueChanged<String> onChanged;
+
+  /// Called with the modifier(s) (e.g. "ctrl+alt") and the key of a new shortcut.
+  final void Function(String modifier, String key) onChanged;
   final String promptText;
 
   /// Shown under the field when the shortcut is not working.
@@ -3392,6 +3606,7 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
     with SingleTickerProviderStateMixin {
   late FocusNode _focusNode;
   late String _currentValue;
+  late String _currentModifier;
   late AnimationController _pulseController;
   bool _isListening = false;
 
@@ -3399,6 +3614,7 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
   void initState() {
     super.initState();
     _currentValue = widget.initialValue;
+    _currentModifier = widget.modifierKey;
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -3421,8 +3637,13 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
   @override
   void didUpdateWidget(covariant ShortcutRecorderWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialValue != widget.initialValue && !_isListening) {
-      _currentValue = widget.initialValue;
+    if (!_isListening) {
+      if (oldWidget.initialValue != widget.initialValue) {
+        _currentValue = widget.initialValue;
+      }
+      if (oldWidget.modifierKey != widget.modifierKey) {
+        _currentModifier = widget.modifierKey;
+      }
     }
   }
 
@@ -3453,15 +3674,28 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
           focusNode: _focusNode,
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent) {
+              // Modifiers alone wait for the key they go with
+              if (_modifierKeys.contains(event.logicalKey)) {
+                return KeyEventResult.handled;
+              }
               String keyStr = event.logicalKey.keyLabel.toLowerCase();
               if (keyStr == 'escape') keyStr = 'esc';
-              if (keyStr == 'control') keyStr = 'ctrl';
               if (keyStr == ' ') keyStr = 'space';
+              final keyboard = HardwareKeyboard.instance;
+              final held = [
+                if (keyboard.isControlPressed) 'ctrl',
+                if (keyboard.isAltPressed) 'alt',
+                if (keyboard.isShiftPressed) 'shift',
+                if (keyboard.isMetaPressed) 'super',
+              ];
+              // A key pressed alone keeps the modifier the shortcut had
+              final modifier = held.isEmpty ? _currentModifier : held.join('+');
 
               setState(() {
                 _currentValue = keyStr;
+                _currentModifier = modifier;
               });
-              widget.onChanged(keyStr);
+              widget.onChanged(modifier, keyStr);
               _focusNode.unfocus();
               return KeyEventResult.handled;
             }
@@ -3521,28 +3755,14 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
                               fontStyle: FontStyle.italic,
                             ),
                           )
-                        : Row(
-                            key: ValueKey('key_$_currentValue'),
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _KeycapBadge(
-                                  label: widget.modifierKey.toUpperCase()),
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 6.0),
-                                child: Text(
-                                  '+',
-                                  style: textTheme.labelMedium
-                                      ?.copyWith(color: cs.onSurfaceVariant),
-                                ),
-                              ),
-                              _KeycapBadge(
-                                label: (_currentValue.isEmpty
-                                        ? '...'
-                                        : _currentValue)
-                                    .toUpperCase(),
-                                isPrimary: true,
-                              ),
+                        : _KeycapRow(
+                            key: ValueKey(
+                                'key_${_currentModifier}_$_currentValue'),
+                            labels: [
+                              for (final m in _currentModifier.split('+'))
+                                if (m.isNotEmpty) m.toUpperCase(),
+                              (_currentValue.isEmpty ? '...' : _currentValue)
+                                  .toUpperCase(),
                             ],
                           ),
                   ),
@@ -3559,6 +3779,62 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
               style: textTheme.bodySmall?.copyWith(color: cs.error),
             ),
           ),
+      ],
+    );
+  }
+}
+
+final _modifierKeys = <LogicalKeyboardKey>{
+  LogicalKeyboardKey.alt,
+  LogicalKeyboardKey.altLeft,
+  LogicalKeyboardKey.altRight,
+  LogicalKeyboardKey.control,
+  LogicalKeyboardKey.controlLeft,
+  LogicalKeyboardKey.controlRight,
+  LogicalKeyboardKey.shift,
+  LogicalKeyboardKey.shiftLeft,
+  LogicalKeyboardKey.shiftRight,
+  LogicalKeyboardKey.meta,
+  LogicalKeyboardKey.metaLeft,
+  LogicalKeyboardKey.metaRight,
+  LogicalKeyboardKey.altGraph,
+};
+
+/// Keycaps joined by "+"; the last one is the key, the others its modifiers.
+class _KeycapRow extends StatelessWidget {
+  final List<String> labels;
+  final String? emptyLabel;
+
+  const _KeycapRow({super.key, required this.labels, this.emptyLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    if (labels.isEmpty) {
+      return Text(
+        emptyLabel ?? '...',
+        style: textTheme.bodyMedium?.copyWith(
+          color: cs.onSurfaceVariant,
+          fontStyle: FontStyle.italic,
+        ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6.0),
+              child: Text(
+                '+',
+                style:
+                    textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+          _KeycapBadge(label: labels[i], isPrimary: i == labels.length - 1),
+        ],
       ],
     );
   }

@@ -7,7 +7,7 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 from collections import OrderedDict
-from typing import Iterator, Optional, Tuple, Union
+from typing import Callable, Iterator, Optional, Tuple, Union
 
 import emoji
 import numpy as np
@@ -358,6 +358,17 @@ class BaseTTSEngine(ABC):
         self.voice_config = voice_config
         self.voices_dir = get_data_dir() / "voices"
         self.voices_dir.mkdir(parents=True, exist_ok=True)
+        # Told when a reading has to download its voice first, and when that fails:
+        # ``download_notice(model_name, failed)``. Set by the app (a notification).
+        self.download_notice: Optional[Callable[[str, bool], None]] = None
+
+    def _announce_download(self, name: str, failed: bool) -> None:
+        if self.download_notice is None:
+            return
+        try:
+            self.download_notice(name, failed)
+        except Exception as exc:
+            logger.debug(f"Download notice failed: {exc}")
 
     def update_config(self, voice_config: VoiceConfig) -> None:
         """Update voice configuration."""
@@ -749,7 +760,12 @@ class KokoroEngine(_SherpaEngine):
         if voice_manager.is_kokoro_installed(self.model_id):
             return True
         logger.info(f"Kokoro model missing — downloading {self.model_id}...")
-        return voice_manager.download_kokoro(self.model_id)
+        name = KOKORO_MODELS[self.model_id]["name"]
+        self._announce_download(name, failed=False)
+        if voice_manager.download_kokoro(self.model_id):
+            return True
+        self._announce_download(name, failed=True)
+        return False
 
     def _init_tts(self) -> bool:
         if self.tts is not None:
@@ -924,7 +940,9 @@ class PiperEngine(_SherpaEngine):
 
         if not is_piper_installed(key, precision):
             logger.info(f"Piper voice missing — downloading {key} ({precision})...")
+            self._announce_download(key, failed=False)
             if not download_piper(key, precision):
+                self._announce_download(key, failed=True)
                 return None
 
         sherpa_onnx = _import_sherpa_onnx()

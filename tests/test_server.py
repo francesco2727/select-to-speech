@@ -367,3 +367,66 @@ def test_ocr_status(installed, langs, expected):
     fake_app.ocr_engine.get_available_languages.return_value = langs
     with patch.object(server, "sts_app", fake_app):
         assert server.get_ocr_status() == expected
+
+
+@pytest.fixture
+def fresh_downloads(monkeypatch):
+    from select_to_speech import voice_manager
+
+    tracker = voice_manager.DownloadTracker()
+    monkeypatch.setattr(voice_manager, "downloads", tracker)
+    return tracker
+
+
+def test_download_status_shows_a_download_the_settings_did_not_start(fresh_downloads):
+    fresh_downloads.begin("kokoro", "kokoro-multi-lang-v1_0")
+    fresh_downloads.progress(10, 100)
+    state = server.get_download_status()
+    assert state["status"] == "downloading"
+    assert state["model_id"] == "kokoro-multi-lang-v1_0"
+    assert state["progress"] == 10
+
+
+def test_download_request_during_another_download_is_not_started(fresh_downloads, monkeypatch):
+    monkeypatch.setattr(server, "sts_app", None)
+    fresh_downloads.begin("kokoro", "kokoro-multi-lang-v1_0")
+    with patch.object(server.threading, "Thread") as thread:
+        assert server.start_download("kokoro-multi-lang-v1_0") == {"status": "already_downloading"}
+    thread.assert_not_called()
+
+
+def test_download_thread_always_ends_the_claimed_state(fresh_downloads):
+    fresh_downloads.try_begin("kokoro", "nonexistent-model")
+    server.run_download_thread("nonexistent-model", force=True)
+    assert fresh_downloads.snapshot()["status"] == "failed"
+
+
+def test_a_model_being_downloaded_cannot_be_deleted(fresh_downloads):
+    fresh_downloads.begin("kokoro", "kokoro-multi-lang-v1_0")
+    with pytest.raises(server.HTTPException) as err:
+        server.delete_installed_model("kokoro", "kokoro-multi-lang-v1_0")
+    assert err.value.status_code == 409
+
+
+def test_status_reports_the_shortcuts_the_desktop_holds():
+    fake_app = MagicMock()
+    fake_app.keyboard_handler.hotkey_errors = {}
+    fake_app.keyboard_handler.desktop_shortcuts = {
+        "configurable": True,
+        "keys": {"play": ["Alt", "T"]},
+    }
+    with patch.object(server, "sts_app", fake_app):
+        status = server.get_status()
+    assert status["desktop_shortcuts"]["keys"]["play"] == ["Alt", "T"]
+
+
+def test_configure_shortcuts_opens_the_desktop_settings_or_says_why_not():
+    from fastapi import HTTPException
+
+    fake_app = MagicMock()
+    with patch.object(server, "sts_app", fake_app):
+        assert server.configure_shortcuts() == {"status": "opened"}
+        fake_app.keyboard_handler.configure_desktop_shortcuts.side_effect = RuntimeError("no")
+        with pytest.raises(HTTPException) as err:
+            server.configure_shortcuts()
+    assert err.value.status_code == 409

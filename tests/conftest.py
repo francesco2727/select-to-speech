@@ -29,3 +29,12 @@ def _no_wayland_session(monkeypatch):
     ``WAYLAND_DISPLAY`` nothing connects to it or shows a selection overlay. A test
     that needs a session sets the variable itself."""
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _neutral_desktop_session(monkeypatch):
+    """Defaults that follow the session (voice and OCR language, the reading
+    shortcut on GNOME) must not depend on the machine running the tests: no
+    desktop, no locale. A test that needs one sets the variables itself."""
+    for var in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(var, raising=False)

@@ -14,6 +14,58 @@ def _platform_default(linux: str, windows: str):
     return lambda: windows if sys.platform == "win32" else linux
 
 
+# Languages the default Kokoro model speaks (the keys of VoiceConfig.language_models)
+_DEFAULT_VOICE_LANGUAGES = ("en", "es", "fr", "hi", "it", "ja", "pt", "zh")
+
+
+def system_language() -> str:
+    """Two-letter language of the session on Linux (``LC_ALL``, ``LC_MESSAGES``, ``LANG``).
+
+    The first of those variables that is set decides, as in the C library; "" when
+    none is, or when it names the C/POSIX locale.
+    """
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(var, "")
+        if value:
+            code = value.split(".")[0].split("@")[0].split("_")[0].lower()
+            return "" if code in ("c", "posix") else code
+    return ""
+
+
+def is_gnome_desktop() -> bool:
+    """True in a GNOME session on Linux (``XDG_CURRENT_DESKTOP`` such as ``ubuntu:GNOME``)."""
+    if sys.platform == "win32":
+        return False
+    desktops = os.environ.get("XDG_CURRENT_DESKTOP", "")
+    return "gnome" in (d.strip().lower() for d in desktops.split(":"))
+
+
+def _default_voice_language() -> str:
+    """The language of the session on Linux, when the default model speaks it; else English.
+
+    Windows keeps Italian, as before.
+    """
+    if sys.platform == "win32":
+        return "it"
+    language = system_language()
+    return language if language in _DEFAULT_VOICE_LANGUAGES else "en"
+
+
+def _default_ocr_language() -> str:
+    """Tesseract languages: Italian too in an Italian session on Linux, else English only.
+
+    The packages install only the English and Italian Tesseract data.
+    """
+    if sys.platform == "win32" or system_language() == "it":
+        return "ita+eng"
+    return "eng"
+
+
+def _default_trigger_key() -> str:
+    """Alt+Esc, except on GNOME, which keeps Alt+Esc to switch windows."""
+    return "q" if is_gnome_desktop() else "esc"
+
+
 class AudioConfig(BaseModel):
     """Audio playback configuration"""
 
@@ -36,7 +88,11 @@ class VoiceConfig(BaseModel):
         "in Windows; the default there, and only available there)",
     )
     model: str = Field("kokoro-multi-lang-v1_0", description="Kokoro model ID")
-    language: str = Field("it", description="Default language code")
+    language: str = Field(
+        default_factory=_default_voice_language,
+        description="Default language code (default: the language of the session "
+        "on Linux, when the voices speak it, else English)",
+    )
     language_models: dict[str, str] = Field(
         default_factory=lambda: {
             "en": "af_heart",
@@ -87,7 +143,9 @@ class KeyboardConfig(BaseModel):
         description="Modifier key(s): 'alt', 'ctrl', 'shift', 'super', or two joined by '+'",
     )
     trigger_key: str = Field(
-        "esc", description="Trigger key when combined with modifier"
+        default_factory=_default_trigger_key,
+        description="Trigger key when combined with modifier (default: esc; q on "
+        "GNOME, which keeps Alt+Esc to switch windows)",
     )
     pause_key: str = Field(
         "w", description="Pause/Resume toggle key when combined with modifier"
@@ -102,13 +160,35 @@ class KeyboardConfig(BaseModel):
         "e",
         description="Read-under-the-pointer key when combined with modifier",
     )
+    # Each action may have its own modifier(s); None uses modifier_key
+    trigger_modifier: Optional[str] = Field(
+        None, description="Modifier(s) of the reading shortcut (None: modifier_key)"
+    )
+    pause_modifier: Optional[str] = Field(
+        None, description="Modifier(s) of the pause shortcut (None: modifier_key)"
+    )
+    stop_modifier: Optional[str] = Field(
+        None, description="Modifier(s) of the stop shortcut (None: modifier_key)"
+    )
+    ocr_modifier: Optional[str] = Field(
+        None, description="Modifier(s) of the OCR shortcut (None: modifier_key)"
+    )
+    pointer_modifier: Optional[str] = Field(
+        None,
+        description="Modifier(s) of the read-under-the-pointer shortcut (None: modifier_key)",
+    )
+
+    def modifier_for(self, key_field: str) -> str:
+        """Modifier(s) of the action whose key is ``key_field`` (e.g. ``ocr_key``)."""
+        own = getattr(self, key_field.replace("_key", "_modifier"), None)
+        return own if own is not None else self.modifier_key
 
 
 class OcrConfig(BaseModel):
     """OCR configuration"""
 
     language: str = Field(
-        "ita+eng",
+        default_factory=_default_ocr_language,
         description="Language code(s) for Tesseract OCR (e.g., 'ita+eng', 'eng')",
     )
 
