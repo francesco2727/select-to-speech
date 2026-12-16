@@ -253,7 +253,29 @@ def _cardinal(lang: str, digits: str) -> str:
     convert = _converter(lang)
     if (len(digits) > 1 and digits[0] == "0") or len(digits) > _MAX_CARDINAL_DIGITS:
         return " ".join(convert(int(d)) for d in digits)
-    return convert(int(digits))
+    number = int(digits)
+    words = convert(number)
+    if " " in words or number < 200 or lang in _UNSPACED:
+        return words
+    return " ".join(_in_parts(convert, number))
+
+
+def _in_parts(convert: Callable, number: int) -> list[str]:
+    """A number the language writes as one long word, a part at a time.
+
+    Italian writes 2002 "duemiladue" and 3582 "tremilacinquecentoottantadue":
+    a model that reads characters loses the end of such words ("duemila" for
+    2002), and says them whole as "duemila due", "tremila cinquecento
+    ottantadue".
+    """
+    parts = []
+    for size in (10**9, 10**6, 10**3, 10**2):
+        count, number = divmod(number, size)
+        if count:
+            parts.append(convert(count * size))
+    if number:
+        parts.append(convert(number))
+    return parts
 
 
 @lru_cache(maxsize=None)
