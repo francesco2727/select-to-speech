@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tarfile
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -148,6 +149,118 @@ def is_kokoro_installed(model_id: str = "kokoro-multi-lang-v1_0") -> bool:
     return all((model_dir / f).exists() for f in required)
 
 
+class DownloadTracker:
+    """The voice download in progress, or the last one, whoever started it.
+
+    The settings start downloads through the API, and a reading starts one when its
+    voice is missing: both show up in ``GET /download_status``, so the settings can
+    follow a download they did not start and do not start the same one again.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state: dict = {
+            "status": "idle",
+            "progress": 0,
+            "downloaded_bytes": 0,
+            "total_bytes": -1,
+            "error": None,
+            "engine": None,
+            "model_id": None,
+            "precision": None,
+        }
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._state)
+
+    def _start(self, engine: str, model_id: str, precision: Optional[str]) -> None:
+        self._state.update(
+            status="downloading",
+            progress=0,
+            downloaded_bytes=0,
+            total_bytes=-1,
+            error=None,
+            engine=engine,
+            model_id=model_id,
+            precision=precision,
+        )
+
+    def begin(self, engine: str, model_id: str, precision: Optional[str] = None) -> None:
+        with self._lock:
+            self._start(engine, model_id, precision)
+
+    def try_begin(
+        self, engine: str, model_id: str, precision: Optional[str] = None
+    ) -> bool:
+        """Like ``begin``, unless a download is already running: then False."""
+        with self._lock:
+            if self._state["status"] == "downloading":
+                return False
+            self._start(engine, model_id, precision)
+            return True
+
+    def progress(self, downloaded: int, total: int) -> None:
+        with self._lock:
+            self._state.update(
+                downloaded_bytes=downloaded,
+                total_bytes=total,
+                progress=int(downloaded / total * 100) if total > 0 else 0,
+            )
+
+    def finish(self, success: bool, error: Optional[str] = None) -> None:
+        with self._lock:
+            if success:
+                self._state.update(status="success", progress=100, error=None)
+            else:
+                self._state.update(
+                    status="failed", error=error or "Failed to download model files."
+                )
+
+    def is_downloading(self, engine: str, model_id: str) -> bool:
+        with self._lock:
+            return (
+                self._state["status"] == "downloading"
+                and (self._state["engine"], self._state["model_id"]) == (engine, model_id)
+            )
+
+
+downloads = DownloadTracker()
+
+_archive_locks: dict[str, threading.Lock] = {}
+_archive_locks_guard = threading.Lock()
+
+
+def _archive_lock(dir_name: str) -> threading.Lock:
+    """One lock per model directory: two downloads of the same model never overlap."""
+    with _archive_locks_guard:
+        return _archive_locks.setdefault(dir_name, threading.Lock())
+
+
+def _tracked_download(
+    engine: str,
+    model_id: str,
+    precision: Optional[str],
+    archive_name: str,
+    dir_name: str,
+    progress_cb: Optional[Callable[[int, int], None]],
+) -> bool:
+    """``_download_and_extract`` reported to ``downloads``."""
+
+    def report(downloaded: int, total: int) -> None:
+        downloads.progress(downloaded, total)
+        if progress_cb is not None:
+            progress_cb(downloaded, total)
+
+    downloads.begin(engine, model_id, precision)
+    ok = False
+    try:
+        ok = _download_and_extract(archive_name, dir_name, report)
+    finally:
+        downloads.finish(ok)
+    return ok
+
+
 def _download_and_extract(
     archive_name: str,
     dir_name: str,
@@ -254,12 +367,16 @@ def download_kokoro(
     # Automatically clean legacy kokoro-onnx files
     cleanup_legacy_kokoro()
 
-    if not force and is_kokoro_installed(model_id):
-        logger.info("Kokoro model already installed: %s", model_id)
-        return True
-
     info = KOKORO_MODELS[model_id]
-    return _download_and_extract(info["archive"], info["dir_name"], progress_cb)
+    # A download of the same model already running (a reading and the settings)
+    # is waited for, and then not repeated
+    with _archive_lock(info["dir_name"]):
+        if not force and is_kokoro_installed(model_id):
+            logger.info("Kokoro model already installed: %s", model_id)
+            return True
+        return _tracked_download(
+            "kokoro", model_id, None, info["archive"], info["dir_name"], progress_cb
+        )
 
 
 def delete_kokoro(model_id: str = "kokoro-multi-lang-v1_0") -> bool:
@@ -363,12 +480,15 @@ def download_piper(
     if key not in load_piper_catalog():
         logger.error("Unknown Piper voice: %s", key)
         return False
-    if not force and is_piper_installed(key, precision):
-        logger.info("Piper voice already installed: %s (%s)", key, precision)
-        return True
     dir_name = piper_dir_name(key, precision)
-    if not _download_and_extract(f"{dir_name}.tar.bz2", dir_name, progress_cb):
-        return False
+    with _archive_lock(dir_name):
+        if not force and is_piper_installed(key, precision):
+            logger.info("Piper voice already installed: %s (%s)", key, precision)
+            return True
+        if not _tracked_download(
+            "piper", key, precision, f"{dir_name}.tar.bz2", dir_name, progress_cb
+        ):
+            return False
     if not is_piper_installed(key, precision):
         logger.error("Piper archive %s did not contain the expected files", dir_name)
         return False

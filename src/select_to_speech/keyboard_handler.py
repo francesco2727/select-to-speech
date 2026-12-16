@@ -1,6 +1,7 @@
 """Keyboard shortcut handler: pynput GlobalHotKeys on Linux, RegisterHotKey on Windows"""
 
 import logging
+import os
 import sys
 from typing import Any, Callable, Optional
 
@@ -29,6 +30,7 @@ class KeyboardHandler:
         stop_key: str = "s",
         ocr_key: str = "r",
         pointer_key: str = "e",
+        modifiers: Optional[dict[str, str]] = None,
         extra_hotkeys: Optional[dict[str, Callable[[], None]]] = None,
     ):
         """
@@ -46,35 +48,45 @@ class KeyboardHandler:
             stop_key: Trigger key name for explicit stop
             ocr_key: Trigger key name for OCR screen capture
             pointer_key: Trigger key name for reading the text under the pointer
+            modifiers: Action ("play", "pause", ...) -> its own modifier(s),
+                overriding ``modifier`` for that action
             extra_hotkeys: Additional pre-formatted hotkey->callback mappings
         """
         self.listener: Any = None
+        # Shortcuts the X11 listener cannot really hold (GNOME on Wayland without
+        # the shortcut portal): hotkey -> reason
+        self._fallback_errors: dict[str, str] = {}
         # hotkey -> name of the action it triggers ("play", "pause", "stop", "ocr", "pointer")
         self._actions: dict[str, str] = {}
 
-        play_hotkey = self.format_hotkey(modifier, trigger_key)
+        own = modifiers or {}
+
+        def mod(action: str) -> str:
+            return own.get(action, modifier)
+
+        play_hotkey = self.format_hotkey(mod("play"), trigger_key)
         self.hotkeys = {
             play_hotkey: on_play,
         }
         self._actions[play_hotkey] = "play"
 
         if on_pause:
-            pause_hotkey = self.format_hotkey(modifier, pause_key)
+            pause_hotkey = self.format_hotkey(mod("pause"), pause_key)
             self.hotkeys[pause_hotkey] = on_pause
             self._actions[pause_hotkey] = "pause"
 
         if on_stop:
-            stop_hotkey = self.format_hotkey(modifier, stop_key)
+            stop_hotkey = self.format_hotkey(mod("stop"), stop_key)
             self.hotkeys[stop_hotkey] = on_stop
             self._actions[stop_hotkey] = "stop"
 
         if on_ocr:
-            ocr_hotkey = self.format_hotkey(modifier, ocr_key)
+            ocr_hotkey = self.format_hotkey(mod("ocr"), ocr_key)
             self.hotkeys[ocr_hotkey] = on_ocr
             self._actions[ocr_hotkey] = "ocr"
 
         if on_pointer:
-            pointer_hotkey = self.format_hotkey(modifier, pointer_key)
+            pointer_hotkey = self.format_hotkey(mod("pointer"), pointer_key)
             self.hotkeys[pointer_hotkey] = on_pointer
             self._actions[pointer_hotkey] = "pointer"
 
@@ -107,16 +119,42 @@ class KeyboardHandler:
     def hotkey_errors(self) -> dict[str, str]:
         """Shortcuts that could not be registered: action -> ``in_use``/``unsupported``/``error``.
 
-        Only Windows reports them: there a shortcut held by the system or by another
-        program cannot be taken.
+        On Windows a shortcut held by the system or by another program cannot be
+        taken. On GNOME and KDE under Wayland the shortcuts go through the
+        GlobalShortcuts portal: the user may refuse them, and older versions
+        (GNOME before 48, Plasma before 5.27) have no portal.
         """
         errors = getattr(self.listener, "errors", None)
         if not isinstance(errors, dict):
-            return {}
+            errors = {}
         return {
             self._actions.get(hotkey, hotkey): reason
-            for hotkey, reason in errors.items()
+            for hotkey, reason in {**self._fallback_errors, **errors}.items()
         }
+
+    @property
+    def desktop_shortcuts(self) -> Optional[dict[str, Any]]:
+        """The shortcuts the desktop holds through the portal, or None if it holds none.
+
+        ``{"configurable": bool, "keys": {"play": ["Alt", "T"], ...}}``: on GNOME
+        and KDE Wayland the keys are changed in the desktop's settings, not here.
+        """
+        desktop_keys = getattr(self.listener, "desktop_keys", None)
+        if not callable(desktop_keys):
+            return None
+        return {
+            "configurable": bool(getattr(self.listener, "configurable", False)),
+            "keys": desktop_keys(),
+        }
+
+    def configure_desktop_shortcuts(self) -> None:
+        """Open the desktop's settings of the app's shortcuts (portal only)."""
+        configure = getattr(self.listener, "configure", None)
+        if not callable(configure):
+            from .portal_shortcuts import PortalUnavailable
+
+            raise PortalUnavailable("the shortcuts are not held by the desktop")
+        configure()
 
     @staticmethod
     def format_hotkey(modifier: str, key: str) -> str:
@@ -129,8 +167,7 @@ class KeyboardHandler:
         if modifier:
             for m in modifier.split("+"):
                 m = m.strip().lower()
-                if m == "super":
-                    m = "cmd"
+                m = {"super": "cmd", "meta": "cmd", "control": "ctrl"}.get(m, m)
                 if m:
                     parts.append(f"<{m}>")
 
@@ -158,6 +195,11 @@ class KeyboardHandler:
             )
             return
 
+        self._fallback_errors = {}
+        portal_actions = _portal_actions()
+        if portal_actions and self._start_portal(portal_actions):
+            return
+
         if keyboard is None:
             logger.error(
                 "Cannot start keyboard listener: pynput keyboard backend is not available (no display server found)"
@@ -169,6 +211,70 @@ class KeyboardHandler:
         logger.info(
             f"Keyboard listener started with hotkeys: {list(self.hotkeys.keys())}"
         )
+
+    def take_over(self, old: "KeyboardHandler") -> bool:
+        """Keep the portal session of the handler this one replaces; False if it has none.
+
+        The desktop keeps the keys it holds whatever the settings say, and closing
+        the session while its permission dialog is open makes KDE store every
+        shortcut without a key: only the keys and callbacks change.
+        """
+        listener = old.listener
+        retarget = getattr(listener, "retarget", None)
+        portal_actions = _portal_actions()
+        if retarget is None or not portal_actions:
+            return False
+        actions = {
+            hotkey: action
+            for hotkey, action in self._actions.items()
+            if action in portal_actions
+        }
+        if frozenset(actions.values()) != listener.action_names:
+            return False
+        retarget({hotkey: self.hotkeys[hotkey] for hotkey in actions}, actions)
+        self.listener, old.listener = listener, None
+        self._fallback_errors = {}
+        logger.info("Keyboard shortcuts kept through the portal session")
+        return True
+
+    def _start_portal(self, portal_actions: tuple[str, ...]) -> bool:
+        """Hold the shortcuts through the GlobalShortcuts portal; False without it."""
+        from .portal_shortcuts import (
+            REASON_NEEDS_PORTAL,
+            PortalShortcutListener,
+            PortalUnavailable,
+        )
+
+        actions = {
+            hotkey: action
+            for hotkey, action in self._actions.items()
+            if action in portal_actions
+        }
+        listener = PortalShortcutListener(
+            {hotkey: self.hotkeys[hotkey] for hotkey in actions}, actions
+        )
+        try:
+            listener.start()
+        except PortalUnavailable as exc:
+            if exc.reason == REASON_NEEDS_PORTAL:
+                logger.warning(
+                    "The desktop has no GlobalShortcuts portal (GNOME 48 or Plasma "
+                    f"5.27 needed): shortcuts work only in X11 applications ({exc})"
+                )
+            else:
+                logger.error(f"The desktop refused the shortcuts: {exc}")
+            from .config import is_gnome_desktop
+
+            # On KDE the X11 listener hears every application, so falling back to
+            # it loses nothing worth a warning; on GNOME it hears only X11 ones.
+            if is_gnome_desktop():
+                self._fallback_errors = {hotkey: exc.reason for hotkey in actions}
+            return False
+        self.listener = listener
+        logger.info(
+            f"Keyboard shortcuts requested through the portal: {list(actions.values())}"
+        )
+        return True
 
     def stop(self) -> None:
         """Stop listening for keyboard shortcuts"""
@@ -198,3 +304,23 @@ class KeyboardHandler:
         finally:
             self.listener = None
             logger.info("Keyboard listener stopped")
+
+
+def _portal_actions() -> tuple[str, ...]:
+    """Actions to hold through the GlobalShortcuts portal; () to keep pynput.
+
+    Wayland sessions of GNOME and KDE Plasma: there pynput hears only XWayland
+    applications, and never keeps the keys from the application in front. On
+    GNOME, screen reading and reading under the pointer cannot work (no way to
+    photograph the screen), so their keys are left to the applications.
+    """
+    from .config import is_gnome_desktop
+
+    if sys.platform == "win32" or os.environ.get("XDG_SESSION_TYPE") != "wayland":
+        return ()
+    if is_gnome_desktop():
+        return ("play", "pause", "stop")
+    desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+    if "kde" in desktops:
+        return ("play", "pause", "stop", "ocr", "pointer")
+    return ()

@@ -100,7 +100,9 @@ class SelectToSpeechApp:
         logger.info("Initializing Select-to-Speech application")
 
         # Initialize components
+        self._notifier = None
         self.tts_engine = get_tts_engine(self.config.voice)
+        self.tts_engine.download_notice = self._notify_download
         self.audio_player = AudioPlayer(self.config.audio.device_id)
         self.audio_player.ducker.enabled = self.config.audio.ducking
         self.ocr_engine = OcrEngine()
@@ -176,6 +178,16 @@ class SelectToSpeechApp:
             stop_key=keys.stop_key,
             ocr_key=keys.ocr_key,
             pointer_key=keys.pointer_key,
+            modifiers={
+                action: keys.modifier_for(field)
+                for action, field in (
+                    ("play", "trigger_key"),
+                    ("pause", "pause_key"),
+                    ("stop", "stop_key"),
+                    ("ocr", "ocr_key"),
+                    ("pointer", "pointer_key"),
+                )
+            },
         )
 
     def _signal_handler(self, signum, frame) -> None:
@@ -195,6 +207,7 @@ class SelectToSpeechApp:
             logger.info(f"Switching TTS engine: {old_engine} -> {config.voice.engine}")
             self.tts_engine.stop()
             self.tts_engine = get_tts_engine(config.voice)
+            self.tts_engine.download_notice = self._notify_download
             threading.Thread(
                 target=self.tts_engine.warmup, daemon=True, name="TTS-Warmup"
             ).start()
@@ -215,9 +228,15 @@ class SelectToSpeechApp:
         #    saves on every tweak, and each restart briefly leaves the hotkeys unbound.
         if config.keyboard != old_keyboard:
             logger.info("Recreating keyboard handler with new shortcuts...")
-            self.keyboard_handler.stop()
-            self.keyboard_handler = self._make_keyboard_handler()
-            self.keyboard_handler.start()
+            old_handler = self.keyboard_handler
+            old_keys = {a: hk for hk, a in old_handler._actions.items()}
+            handler = self._make_keyboard_handler()
+            if handler.take_over(old_handler):
+                self._warn_desktop_keys(handler, old_keys)
+            else:
+                old_handler.stop()
+                handler.start()
+            self.keyboard_handler = handler
             with self._reading_lock:
                 # A reading in progress keeps its pause and stop shortcuts
                 self.keyboard_handler.set_playback_active(self._readings > 0)
@@ -528,6 +547,47 @@ class SelectToSpeechApp:
         if not is_kde_wayland():
             return None
         return PointerReader(KdeScreen(), ocr)
+
+    def _notify_download(self, name: str, failed: bool) -> None:
+        """A reading waits for its voice to download: say so with a notification.
+
+        Linux only. The text follows the language of the settings window.
+        """
+        if sys.platform == "win32":
+            return
+        from .config import system_language
+        from .desktop_notify import DesktopNotifier, download_texts
+
+        if self._notifier is None:
+            self._notifier = DesktopNotifier()
+        language = self.config.gui_language
+        if language == "auto":
+            language = system_language()
+        summary, body = download_texts(language, name, failed)
+        # The failed reading plays the error tone itself
+        self._notifier.notify(summary, body)
+
+    def _warn_desktop_keys(self, handler: KeyboardHandler, old_keys: dict) -> None:
+        """A key changed in the settings that the desktop keeps: say where to change it.
+
+        The desktop holding the shortcuts through the portal (GNOME, KDE) takes the
+        app's keys only the first time, so the change does nothing.
+        """
+        from .config import is_gnome_desktop
+        from .portal_shortcuts import REASON_DESKTOP_KEY, desktop_key_message
+
+        errors = handler.hotkey_errors
+        changed = [
+            hotkey
+            for hotkey, action in handler._actions.items()
+            if old_keys.get(action) != hotkey and errors.get(action) == REASON_DESKTOP_KEY
+        ]
+        if not changed:
+            return
+        logger.info(f"Shortcuts changed in the settings but held by the desktop: {changed}")
+        self._speak_notice(
+            desktop_key_message(self.config.voice.language, is_gnome_desktop())
+        )
 
     def _speak_notice(self, text: str) -> None:
         language = self.config.voice.language

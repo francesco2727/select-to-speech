@@ -49,8 +49,8 @@ Select-to-Speech then starts automatically at login (XDG autostart; disable it f
 desktop's autostart settings). To start it right away, launch **Select to Speech** from the
 application menu.
 
-The Kokoro voice model (~350 MB) is downloaded on first use, or from **Settings**. To download it
-in advance:
+The Kokoro voice model (~350 MB) is downloaded on first use (a notification says so, and
+reading starts once it is ready), or from **Settings**. To download it in advance:
 
 ```bash
 select-to-speech --download
@@ -102,6 +102,35 @@ The development install compiles `pyaudio` and the Flutter GUI, so it also needs
 | `sudo pacman -S portaudio base-devel gtk3 libx11 libxi` | `sudo apt install portaudio19-dev build-essential libgtk-3-dev libx11-dev libxi-dev` | `sudo dnf install portaudio-devel gcc gtk3-devel libX11-devel libXi-devel` |
 
 `install-local.sh` checks for the headers and prints this hint if they are missing.
+
+### Shortcuts on GNOME and KDE Plasma (Wayland)
+
+On Wayland applications cannot simply listen to the keyboard. On **GNOME 48** (Ubuntu 25.04,
+Fedora 42, Debian 14 and newer) and **KDE Plasma 5.27** and newer the app asks the desktop for
+its shortcuts through the GlobalShortcuts portal: the first time it starts, the desktop shows a
+dialog to allow them, and remembers the answer. The desktop then keeps those keys for the app,
+so the application in front no longer receives them (before, on KDE, `Alt + T` both started
+the reading and opened Firefox's Tools menu). The desktop takes the app's keys only the first
+time: after that the shortcuts are changed in the desktop's own settings (below). The Keyboard
+tab of the app then shows the keys the desktop uses, read-only, with a button that opens the
+desktop's page of the app's shortcuts (where the portal offers it, as on KDE). A key changed in
+`config.yaml` is not taken either: the app says aloud where to change it. Unlike Windows, pause
+and stop (`Alt + W`, `Alt + S`) are held all the time, not only while something is being read:
+binding them for each reading would show the dialog every time.
+
+- **GNOME**: the keys can be changed or allowed later in **GNOME Settings → Apps → Select to
+  Speech**. Only reading, pause and stop are held: screen reading (`Alt + R`) and reading under
+  the pointer (`Alt + E`) are not available on GNOME. `Alt + Esc` switches windows there, so the
+  default reading shortcut is **`Alt + Q`**. Before GNOME 48 (Ubuntu 24.04, Debian 13) there is
+  no such portal: the shortcuts work only while an X11 application is in front, and the
+  Keyboard tab of the settings says so.
+- **KDE Plasma**: every shortcut is held, and they can be changed in **System Settings →
+  Keyboard → Shortcuts**. Without the portal the app listens to the keyboard as before.
+
+Firefox shows its menu bar when Alt is pressed and released alone, and that is all it sees of
+an `Alt + …` shortcut held by the desktop. To stop it, set `ui.key.menuAccessKeyFocuses` to
+`false` in `about:config` (the menus still open with `Alt + F`, `Alt + T`, …), or choose a
+modifier other than Alt for the shortcuts.
 
 ### Optional: screen text recognition (OCR, `Alt + R`)
 
@@ -299,13 +328,19 @@ run when Select to Speech is already installed or running. The installer is not 
 
 | Action | Shortcut |
 |---|---|
-| Read selected text | `Alt + Esc` |
+| Read selected text | `Alt + Esc` (`Alt + Q` on GNOME) |
 | Screen OCR & Read | `Alt + R` |
 | Read under the pointer | `Alt + E` |
 | Pause / Resume | `Alt + W` |
 | Stop playback | `Alt + S` |
 
-All shortcuts are configurable in `~/.config/select-to-speech/config.yaml`.
+All shortcuts are configurable in the Keyboard tab of the settings, or in
+`~/.config/select-to-speech/config.yaml`. Each one can have its own modifiers: in the settings,
+press the whole combination (for example `Ctrl + Alt + R` for screen reading); a key pressed
+alone keeps the modifier the shortcut had. In `config.yaml` they are `trigger_modifier`,
+`pause_modifier`, `stop_modifier`, `ocr_modifier` and `pointer_modifier` (such as `ctrl+alt`);
+an action without one uses `modifier_key`. On GNOME and KDE under Wayland the shortcuts are
+changed in the desktop's settings instead (see above).
 
 ---
 
@@ -323,9 +358,9 @@ If the file does not exist, defaults are used. You can edit it manually or use t
 
 | Section | Description |
 |---|---|
-| `voice` | TTS engine (`kokoro` or `piper`), default language, per-language voice mapping (`language_models` for Kokoro, `piper_language_models` for Piper) and Piper model precision (`piper_precision`) |
+| `voice` | TTS engine (`kokoro` or `piper`), default language (on Linux, the language of the session when the voices speak it, else English), per-language voice mapping (`language_models` for Kokoro, `piper_language_models` for Piper) and Piper model precision (`piper_precision`) |
 | `audio` | Output device, playback speed, pitch, and volume |
-| `keyboard` | Modifier and trigger keys for all hotkeys |
+| `keyboard` | Modifier and keys of the shortcuts (`modifier_key`, and per action `trigger_modifier`, `ocr_modifier`, …) |
 | `debug` | Set to `true` to enable verbose logging |
 | `gui_language` | Language for the settings GUI (`auto` follows the system locale) |
 

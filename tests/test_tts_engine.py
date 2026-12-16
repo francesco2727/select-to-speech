@@ -294,3 +294,30 @@ def test_init_tts_accepts_sherpa_onnx_v1():
         with patch.object(engine, "ensure_model_downloaded", return_value=True):
             assert engine._init_tts() is True
             assert engine.tts is not None
+
+
+def test_kokoro_announces_a_download_and_its_failure(monkeypatch):
+    from select_to_speech import voice_manager
+    from select_to_speech.tts_engine import KokoroEngine
+
+    engine = KokoroEngine(VoiceConfig(engine="kokoro"))
+    notices = []
+    engine.download_notice = lambda name, failed: notices.append((name, failed))
+    monkeypatch.setattr(voice_manager, "is_kokoro_installed", lambda _m: False)
+    monkeypatch.setattr(voice_manager, "download_kokoro", lambda _m: False)
+
+    assert engine.ensure_model_downloaded() is False
+    name = voice_manager.KOKORO_MODELS[engine.model_id]["name"]
+    assert notices == [(name, False), (name, True)]
+
+
+def test_kokoro_says_nothing_when_the_model_is_there(monkeypatch):
+    from select_to_speech import voice_manager
+    from select_to_speech.tts_engine import KokoroEngine
+
+    engine = KokoroEngine(VoiceConfig(engine="kokoro"))
+    notices = []
+    engine.download_notice = lambda name, failed: notices.append((name, failed))
+    monkeypatch.setattr(voice_manager, "is_kokoro_installed", lambda _m: True)
+    assert engine.ensure_model_downloaded() is True
+    assert notices == []

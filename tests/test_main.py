@@ -8,8 +8,9 @@ from select_to_speech.config import AppConfig, VoiceConfig, AudioConfig, Keyboar
 
 @pytest.fixture
 def mock_app():
+    # The spoken notices are checked in Italian: the default language follows the session
     config = AppConfig(
-        voice=VoiceConfig(engine="kokoro"),
+        voice=VoiceConfig(engine="kokoro", language="it"),
         audio=AudioConfig(),
         keyboard=KeyboardConfig(),
     )
@@ -376,3 +377,94 @@ def test_pointer_shortcut_is_registered():
     kwargs = handler.call_args.kwargs
     assert kwargs["on_pointer"] == app._on_pointer_pressed
     assert kwargs["pointer_key"] == "e"
+
+
+def test_download_notice_uses_the_settings_language(mock_app, monkeypatch):
+    import select_to_speech.main as main_module
+
+    monkeypatch.setattr(main_module.sys, "platform", "linux")
+    mock_app.config.gui_language = "it"
+    with patch("select_to_speech.desktop_notify.DesktopNotifier") as notifier:
+        mock_app._notify_download("Kokoro v1.0", failed=False)
+    notifier.return_value.notify.assert_called_once()
+    assert notifier.return_value.notify.call_args.args[0] == "Scarico la voce"
+
+
+def test_download_notice_is_not_shown_on_windows(mock_app, monkeypatch):
+    import select_to_speech.main as main_module
+
+    monkeypatch.setattr(main_module.sys, "platform", "win32")
+    with patch("select_to_speech.desktop_notify.DesktopNotifier") as notifier:
+        mock_app._notify_download("Kokoro v1.0", failed=False)
+    notifier.assert_not_called()
+
+
+def _portal_app(monkeypatch, desktop_keys):
+    """An app on KDE Wayland whose desktop holds the shortcuts with ``desktop_keys``."""
+    from select_to_speech import keyboard_handler as kh
+    from select_to_speech.portal_shortcuts import PortalShortcutListener, same_trigger
+
+    monkeypatch.setattr(kh.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    config = AppConfig(
+        voice=VoiceConfig(engine="kokoro", language="it"),
+        keyboard=KeyboardConfig(trigger_key="t"),
+    )
+    listener = MagicMock(spec=PortalShortcutListener)
+    listener.action_names = frozenset({"play", "pause", "stop", "ocr", "pointer"})
+    listener.errors = {}
+
+    def retarget(hotkeys, actions):
+        listener.errors = {
+            hk: "desktop_key"
+            for hk, action in actions.items()
+            if not same_trigger(desktop_keys[action], hk)
+        }
+
+    listener.retarget.side_effect = retarget
+    with (
+        patch("select_to_speech.main.create_selection_listener"),
+        patch("select_to_speech.main.get_tts_engine"),
+        patch("select_to_speech.main.AudioPlayer"),
+        patch("select_to_speech.portal_shortcuts.PortalShortcutListener", return_value=listener),
+    ):
+        app = SelectToSpeechApp(config)
+        app.keyboard_handler.start()
+    return app, listener
+
+
+DESKTOP_KEYS = {"play": "Alt+T", "pause": "Alt+W", "stop": "Alt+S", "ocr": "Alt+R", "pointer": "Alt+E"}
+
+
+def test_changing_a_key_the_desktop_holds_says_where_to_change_it(monkeypatch):
+    app, listener = _portal_app(monkeypatch, DESKTOP_KEYS)
+    new = app.config.model_copy(deep=True)
+    new.keyboard.trigger_key = "u"
+    with patch.object(app, "_on_text_selected") as speak:
+        app.reload_config(new)
+    listener.stop.assert_not_called()  # same portal session
+    text = speak.call_args.args[0]
+    assert "Impostazioni di sistema" in text and "Scorciatoie" in text
+
+
+def test_other_settings_or_matching_keys_say_nothing(monkeypatch):
+    app, _listener = _portal_app(monkeypatch, {**DESKTOP_KEYS, "play": "Alt+U"})
+    new = app.config.model_copy(deep=True)
+    new.keyboard.trigger_key = "u"  # now the same key the desktop holds
+    with patch.object(app, "_on_text_selected") as speak:
+        app.reload_config(new)
+        newer = new.model_copy(deep=True)
+        newer.audio.ducking = not newer.audio.ducking
+        app.reload_config(newer)
+    speak.assert_not_called()
+
+
+def test_changing_the_modifier_the_desktop_holds_says_where_to_change_it(monkeypatch):
+    app, _listener = _portal_app(monkeypatch, DESKTOP_KEYS)
+    new = app.config.model_copy(deep=True)
+    new.keyboard.modifier_key = "ctrl"
+    with patch.object(app, "_on_text_selected") as speak:
+        app.reload_config(new)
+    speak.assert_called_once()  # one message for every shortcut that changed
+    assert "Impostazioni di sistema" in speak.call_args.args[0]

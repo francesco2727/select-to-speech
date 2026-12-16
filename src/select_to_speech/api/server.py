@@ -124,7 +124,24 @@ def get_status():
         "playing": sts_app.audio_player.is_playing if sts_app else False,
         # Shortcuts the system refused (Windows): {"play": "in_use", ...}
         "hotkey_errors": sts_app.keyboard_handler.hotkey_errors if sts_app else {},
+        # Shortcuts held by the desktop (GNOME/KDE Wayland portal), changed there:
+        # {"configurable": bool, "keys": {"play": ["Alt", "T"], ...}}, or null
+        "desktop_shortcuts": (
+            sts_app.keyboard_handler.desktop_shortcuts if sts_app else None
+        ),
     }
+
+
+@app.post("/configure_shortcuts")
+def configure_shortcuts():
+    """Open the desktop's own settings of the app's shortcuts (GNOME/KDE portal)."""
+    if sts_app is None:
+        raise HTTPException(status_code=503, detail="Application not running")
+    try:
+        sts_app.keyboard_handler.configure_desktop_shortcuts()
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "opened"}
 
 
 @app.post("/shutdown")
@@ -207,15 +224,8 @@ def get_hardware_endpoint():
         return {"cpu_model": "Unknown CPU", "total_threads": 1, "optimal_threads": 1}
 
 
-# Download state variables (one download at a time, Kokoro model or Piper voice)
-download_status = "idle"
-download_progress = 0
-download_total_bytes = -1
-download_downloaded_bytes = 0
-download_error = None
-download_engine = None
-download_model_id = None
-download_precision = None
+# The state of voice downloads lives in voice_manager.downloads: a reading that
+# finds its voice missing downloads it too, and the settings must see that.
 
 
 def _piper_precision(precision: str | None) -> str:
@@ -231,42 +241,19 @@ def _piper_precision(precision: str | None) -> str:
 def run_download_thread(
     model_id: str, force: bool, engine: str = "kokoro", precision: str | None = None
 ):
-    global \
-        download_status, \
-        download_progress, \
-        download_total_bytes, \
-        download_downloaded_bytes, \
-        download_error
-    download_status = "downloading"
-    download_progress = 0
-    download_error = None
+    from select_to_speech.voice_manager import download_kokoro, download_piper, downloads
 
-    from select_to_speech.voice_manager import download_kokoro, download_piper
-
-    def progress_cb(downloaded: int, total: int):
-        global download_progress, download_total_bytes, download_downloaded_bytes
-        download_downloaded_bytes = downloaded
-        download_total_bytes = total
-        download_progress = int((downloaded / total) * 100) if total > 0 else 0
-
+    success, error = False, None
     try:
         if engine == "piper":
-            success = download_piper(
-                model_id, precision or "int8", force=force, progress_cb=progress_cb
-            )
+            success = download_piper(model_id, precision or "int8", force=force)
         else:
-            success = download_kokoro(
-                model_id=model_id, force=force, progress_cb=progress_cb
-            )
-        if success:
-            download_status = "success"
-            download_progress = 100
-        else:
-            download_status = "failed"
-            download_error = "Failed to download model files."
+            success = download_kokoro(model_id=model_id, force=force)
     except Exception as e:
-        download_status = "failed"
-        download_error = str(e)
+        error = str(e)
+    # Also when nothing had to be downloaded, or the model id was refused before
+    # any download began: the state claimed by start_download must end
+    downloads.finish(success, error)
 
 
 @app.post("/download_model")
@@ -276,13 +263,17 @@ def start_download(
     engine: str = "kokoro",
     precision: str | None = None,
 ):
-    global download_status, download_engine, download_model_id, download_precision
-    if download_status == "downloading":
-        return {"status": "already_downloading"}
     if engine not in ("kokoro", "piper"):
         raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
 
-    from select_to_speech.voice_manager import parse_voice_ref, resolve_piper_precision
+    from select_to_speech.voice_manager import (
+        downloads,
+        parse_voice_ref,
+        resolve_piper_precision,
+    )
+
+    if downloads.snapshot()["status"] == "downloading":
+        return {"status": "already_downloading"}
 
     if engine == "piper":
         model_id, _ = parse_voice_ref(model_id)
@@ -295,9 +286,9 @@ def start_download(
     if force and sts_app:
         sts_app.tts_engine.release_model(engine, model_id, precision)
 
-    download_engine, download_model_id, download_precision = engine, model_id, precision
-    # Set before the thread starts so an immediate /download_status poll sees it
-    download_status = "downloading"
+    # Claimed before the thread starts so an immediate /download_status poll sees it
+    if not downloads.try_begin(engine, model_id, precision):
+        return {"status": "already_downloading"}
     threading.Thread(
         target=run_download_thread,
         args=(model_id, force, engine, precision),
@@ -308,16 +299,10 @@ def start_download(
 
 @app.get("/download_status")
 def get_download_status():
-    return {
-        "status": download_status,
-        "progress": download_progress,
-        "downloaded_bytes": download_downloaded_bytes,
-        "total_bytes": download_total_bytes,
-        "error": download_error,
-        "engine": download_engine,
-        "model_id": download_model_id,
-        "precision": download_precision,
-    }
+    """The voice download running or last finished, also when a reading started it."""
+    from select_to_speech.voice_manager import downloads
+
+    return downloads.snapshot()
 
 
 @app.get("/engines")
@@ -474,12 +459,9 @@ def get_installed_models():
 
 @app.delete("/installed_models")
 def delete_installed_model(engine: str, model_id: str, precision: str | None = None):
-    from select_to_speech.voice_manager import delete_kokoro, delete_piper
+    from select_to_speech.voice_manager import delete_kokoro, delete_piper, downloads
 
-    if download_status == "downloading" and (download_engine, download_model_id) == (
-        engine,
-        model_id,
-    ):
+    if downloads.is_downloading(engine, model_id):
         raise HTTPException(status_code=409, detail="This model is being downloaded")
     if engine not in ("kokoro", "piper"):
         raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
