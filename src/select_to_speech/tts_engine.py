@@ -1163,12 +1163,14 @@ class SupertonicEngine(_SherpaEngine):
     model_id = SUPERTONIC_MODEL_ID
 
     # At its own speed 1 the model reads slower than Kokoro and Piper (in Italian
-    # by a fifth): the app's speed 1 asks it for 1.15. It follows a speed up to
-    # 1.5; asked for more, its speech shortens out of proportion.
+    # by a fifth): the app's speed 1 is 1.15 times its pace. The model is never
+    # asked for more than its own speed 1: hurried, it swallows short words and
+    # the end of sentences (transcribed back, short Italian sentences came out
+    # right 46% of the time when it was asked for 1.15, 93% when its audio was
+    # stretched instead). What is faster is done on the audio.
     SPEED = SpeedResponse(
-        [(0.5, 0.474), (0.6, 0.573), (0.75, 0.716), (1.0, 1.0), (1.25, 1.274),
-         (1.5, 1.53)],
-        base=1.15,
+        [(0.5, 0.474), (0.6, 0.573), (0.75, 0.716), (1.0, 1.0)],
+        pace=1.15,
     )  # fmt: skip
 
     def __init__(self, voice_config: VoiceConfig):

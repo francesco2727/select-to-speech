@@ -156,17 +156,20 @@ def test_supertonic_is_given_text_a_sentence_at_a_time(fake_espeak):
     assert fake_espeak.selected == []  # no phonemes: the model reads the characters
 
 
-def test_supertonic_speed_1_asks_the_model_for_more():
-    """At its own speed 1 the model reads slower than the other engines, and it
-    follows a speed only up to 1.5: the rest is done by stretching the audio."""
+def test_supertonic_is_never_hurried():
+    """The model swallows short words when asked to read faster than its own
+    speed 1: what is faster, the app's speed 1 included, is done on the audio."""
     from select_to_speech.tts_engine import SupertonicEngine
 
     asked, stretch = SupertonicEngine.SPEED.plan(1.0)
-    assert asked == pytest.approx(1.15, abs=0.01) and stretch == 1.0
+    assert asked == 1.0 and stretch == pytest.approx(1.15)
 
     asked, stretch = SupertonicEngine.SPEED.plan(2.0)
-    assert asked == 1.5
-    assert stretch == pytest.approx(2.0 * 1.164 / 1.53, abs=0.02)
+    assert asked == 1.0 and stretch == pytest.approx(2.3)
+
+    # Slower is asked of the model, which follows
+    asked, stretch = SupertonicEngine.SPEED.plan(0.5)
+    assert asked == pytest.approx(0.6, abs=0.01) and stretch == 1.0
 
 
 def test_supertonic_stops_between_sentences():

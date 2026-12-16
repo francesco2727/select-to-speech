@@ -33,14 +33,22 @@ class SpeedResponse:
 
     ``points`` are measurements ``(speed asked of the model, speed obtained)``,
     relative to the model at speed 1 and counting speech only. ``base`` is the
-    model speed that gives the pace the app calls 1.0. Beyond the last point the
-    model no longer follows (or loses words): the rest is done on the audio.
+    model speed that gives the pace the app calls 1.0; ``pace`` does the same
+    without asking the model for it, for a model that reads worse when hurried.
+    Beyond the last point the model no longer follows (or loses words): the
+    rest is done on the audio.
     """
 
-    def __init__(self, points: Sequence[tuple[float, float]], base: float = 1.0):
+    def __init__(
+        self,
+        points: Sequence[tuple[float, float]],
+        base: float = 1.0,
+        pace: float = 1.0,
+    ):
         self._asked = [p[0] for p in points]
         self._obtained = [p[1] for p in points]
         self.base = base
+        self.pace = pace
 
     def _obtained_at(self, asked: float) -> float:
         return float(np.interp(asked, self._asked, self._obtained))
@@ -50,7 +58,7 @@ class SpeedResponse:
 
         The stretch is 1.0 when the model reaches the speed by itself.
         """
-        target = speed * self._obtained_at(self.base)
+        target = speed * self.pace * self._obtained_at(self.base)
         lowest, highest = self._obtained[0], self._obtained[-1]
         reachable = min(max(target, lowest), highest)
         # Invert the measured curve (it rises with the speed asked)

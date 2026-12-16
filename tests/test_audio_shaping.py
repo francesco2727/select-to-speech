@@ -64,6 +64,13 @@ def test_speed_base_shifts_what_1_means():
     assert response.plan(1.5) == (pytest.approx(1.8), 1.0)
 
 
+def test_speed_pace_is_done_on_the_audio():
+    """A model that reads worse when hurried: its slowness is made up by the stretch."""
+    response = SpeedResponse([(0.5, 0.5), (1.0, 1.0)], pace=1.2)
+    assert response.plan(1.0) == (1.0, pytest.approx(1.2))
+    assert response.plan(0.5) == (pytest.approx(0.6), 1.0)
+
+
 @pytest.mark.parametrize("name", ["KokoroEngine", "PiperEngine", "SupertonicEngine"])
 @pytest.mark.parametrize("speed", [0.5, 0.75, 1.0, 1.5, 2.0, 3.0])
 def test_every_engine_reaches_every_speed_of_the_settings(name, speed):
@@ -72,9 +79,10 @@ def test_every_engine_reaches_every_speed_of_the_settings(name, speed):
 
     response = getattr(tts_engine, name).SPEED
     asked, stretch = response.plan(speed)
-    reached = response._obtained_at(asked) * stretch / response._obtained_at(response.base)
+    pace_1 = response.pace * response._obtained_at(response.base)
+    reached = response._obtained_at(asked) * stretch / pace_1
     assert reached == pytest.approx(speed, rel=0.04)
-    assert 0.3 < stretch < 2.5
+    assert 0.3 < stretch < 3.5
 
 
 def test_time_stretch_shortens_the_audio_and_keeps_the_pitch():
