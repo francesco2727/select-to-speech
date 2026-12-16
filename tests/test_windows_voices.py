@@ -275,7 +275,7 @@ def test_api_lists_windows_engine_and_voices_only_on_windows(monkeypatch):
     import select_to_speech.api.server as server
 
     monkeypatch.setattr(sys, "platform", "linux")
-    assert [e["id"] for e in server.get_engines()] == ["kokoro", "piper"]
+    assert [e["id"] for e in server.get_engines()] == ["kokoro", "piper", "supertonic"]
     assert server.get_voices(engine="windows") == {}
     assert server.get_model_installed(engine="windows") == {"installed": False}
 
@@ -283,7 +283,7 @@ def test_api_lists_windows_engine_and_voices_only_on_windows(monkeypatch):
     monkeypatch.setattr(sapi_engine, "installed_voices", lambda backend=None: VOICES)
     engines = server.get_engines()
     assert engines[0] == {"id": "windows", "name": "Windows", "downloadable": False}
-    assert [e["id"] for e in engines[1:]] == ["kokoro", "piper"]
+    assert [e["id"] for e in engines[1:]] == ["kokoro", "piper", "supertonic"]
 
     voices = server.get_voices(engine="windows")
     assert list(voices) == ["en", "it"]

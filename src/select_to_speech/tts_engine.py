@@ -18,15 +18,23 @@ from .voice_manager import (
     DEFAULT_PIPER_PRECISION,
     KOKORO_MODELS,
     SPEAKER_TO_ID,
+    SUPERTONIC_FILES,
+    SUPERTONIC_LANGUAGES,
+    SUPERTONIC_MODEL_ID,
+    SUPERTONIC_MODELS,
+    SUPERTONIC_VOICES,
     download_piper,
+    download_supertonic,
     is_kokoro_installed,
     is_piper_installed,
+    is_supertonic_installed,
     load_piper_catalog,
     parse_voice_ref,
     piper_espeak_voice,
     piper_model_dir,
     piper_model_file,
     resolve_piper_precision,
+    supertonic_model_dir,
 )
 
 logger = logging.getLogger(__name__)
@@ -619,6 +627,10 @@ class _SherpaEngine(BaseTTSEngine):
         """
         return (("text", sentence) for sentence in split_sentences(text))
 
+    def _trim_samples(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
+        """The audio of one unit, as it goes to the player (engines may cut silence)."""
+        return samples
+
     @staticmethod
     def _generate_unit(tts, gen_config, kind: str, unit: str, callback=None):
         if kind == "phonemes":
@@ -664,7 +676,9 @@ class _SherpaEngine(BaseTTSEngine):
                 return 0  # Stop C++ generation immediately
 
             if len(samples) > 0:
-                s = np.asarray(samples, dtype=np.float32)
+                s = self._trim_samples(
+                    np.asarray(samples, dtype=np.float32), sample_rate
+                )
                 if volume != 1.0:
                     s = np.clip(s * volume, -1.0, 1.0)
                 else:
@@ -1091,6 +1105,132 @@ class PiperEngine(_SherpaEngine):
         logger.info("Sherpa Piper engine stopped")
 
 
+class SupertonicEngine(_SherpaEngine):
+    """Supertonic through Sherpa-ONNX: one model, ten voices, every language.
+
+    The model reads the characters of the text (no phonemes) and is told the
+    language; it is given one sentence at a time, see ``_generation_units``.
+    """
+
+    model_id = SUPERTONIC_MODEL_ID
+
+    # Silence kept before and after a sentence (seconds). The model surrounds every
+    # generation with about half a second of silence on each side: spoken a
+    # sentence at a time, the text would have a pause of over a second at each stop.
+    LEAD_SILENCE = 0.05
+    TRAIL_SILENCE = 0.25
+    SILENCE_LEVEL = 0.01
+
+    def __init__(self, voice_config: VoiceConfig):
+        super().__init__(voice_config)
+        self.tts = None
+
+    def _trim_samples(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
+        loud = np.flatnonzero(np.abs(samples) > self.SILENCE_LEVEL)
+        if loud.size == 0:
+            return samples
+        start = max(0, int(loud[0]) - int(self.LEAD_SILENCE * sample_rate))
+        end = min(len(samples), int(loud[-1]) + 1 + int(self.TRAIL_SILENCE * sample_rate))
+        return samples[start:end]
+
+    def update_config(self, voice_config: VoiceConfig) -> None:
+        with self._lock:
+            old = self.voice_config
+            self.voice_config = voice_config
+            if getattr(old, "num_threads", 0) != getattr(
+                voice_config, "num_threads", 0
+            ) or getattr(old, "provider", "cpu") != getattr(
+                voice_config, "provider", "cpu"
+            ):
+                logger.info("Supertonic threads/provider changed — unloading the model.")
+                self.tts = None
+
+    def _init_tts(self):
+        """Return the loaded model, downloading it if missing; None if unusable."""
+        with self._lock:
+            if self.tts is not None:
+                return self.tts
+
+        if not is_supertonic_installed(self.model_id):
+            name = SUPERTONIC_MODELS[self.model_id]["name"]
+            logger.info(f"Supertonic model missing — downloading {self.model_id}...")
+            self._announce_download(name, failed=False)
+            if not download_supertonic(self.model_id):
+                self._announce_download(name, failed=True)
+                return None
+
+        sherpa_onnx = _import_sherpa_onnx()
+        if sherpa_onnx is None:
+            return None
+
+        model_dir = supertonic_model_dir(self.model_id)
+        duration, encoder, estimator, vocoder, tts_json, indexer, voices = (
+            str(model_dir / name) for name in SUPERTONIC_FILES
+        )
+        threads = self._get_effective_threads()
+        provider = getattr(self.voice_config, "provider", "cpu") or "cpu"
+        with self._lock:
+            if self.tts is None:
+                logger.info(
+                    f"Initializing Sherpa-ONNX Supertonic TTS ({threads} threads, "
+                    f"provider='{provider}')..."
+                )
+                supertonic_config = sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                    duration_predictor=duration,
+                    text_encoder=encoder,
+                    vector_estimator=estimator,
+                    vocoder=vocoder,
+                    tts_json=tts_json,
+                    unicode_indexer=indexer,
+                    voice_style=voices,
+                )
+                model_config = sherpa_onnx.OfflineTtsModelConfig(
+                    supertonic=supertonic_config,
+                    num_threads=threads,
+                    debug=False,
+                    provider=provider,
+                )
+                self.tts = sherpa_onnx.OfflineTts(
+                    sherpa_onnx.OfflineTtsConfig(model=model_config)
+                )
+            return self.tts
+
+    def _prepare_generation(self, language, phoneme_lang, speed):
+        tts = self._init_tts()
+        if tts is None:
+            return None
+        import sherpa_onnx
+
+        voice = self.get_model_for_language(
+            language or getattr(self.voice_config, "language", "en")
+        )
+        sid = SUPERTONIC_VOICES.index(voice) if voice in SUPERTONIC_VOICES else 0
+        lang = phoneme_lang or language
+        if lang not in SUPERTONIC_LANGUAGES:
+            lang = "na"  # the model's own tag for a language it was not told
+        gen_config = sherpa_onnx.GenerationConfig()
+        gen_config.sid = sid
+        gen_config.speed = speed
+        gen_config.num_steps = int(getattr(self.voice_config, "supertonic_steps", 5))
+        gen_config.extra = {"lang": lang}
+        return tts, gen_config, f"supertonic sid={sid}, lang={lang}"
+
+    def _is_default_model_installed(self) -> bool:
+        return is_supertonic_installed(self.model_id)
+
+    def release_model(
+        self, engine: str, model_id: str, precision: Optional[str] = None
+    ) -> None:
+        if engine == "supertonic" and model_id == self.model_id:
+            with self._lock:
+                self.tts = None
+
+    def stop(self) -> None:
+        with self._lock:
+            self.tts = None
+        logger.info("Sherpa Supertonic engine stopped")
+
+
 def tts_engine_class(config: VoiceConfig) -> type[BaseTTSEngine]:
     """Engine class for the configured ``voice.engine``."""
     engine = getattr(config, "engine", "kokoro")
@@ -1098,7 +1238,11 @@ def tts_engine_class(config: VoiceConfig) -> type[BaseTTSEngine]:
         from .windows.sapi_engine import WindowsVoiceEngine
 
         return WindowsVoiceEngine
-    return PiperEngine if engine == "piper" else KokoroEngine
+    if engine == "piper":
+        return PiperEngine
+    if engine == "supertonic":
+        return SupertonicEngine
+    return KokoroEngine
 
 
 def get_tts_engine(config: VoiceConfig) -> BaseTTSEngine:

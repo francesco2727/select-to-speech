@@ -644,6 +644,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           'One model (~130–350 MB) with natural voices for 8 languages.',
       'engine_piper_desc':
           'Light voices for over 40 languages: each voice is downloaded separately.',
+      'engine_supertonic_desc':
+          'One model (~130 MB) that reads 31 languages with the same ten voices, fast.',
+      'supertonic_model': 'Voice Model',
+      'supertonic_quality': 'Quality',
+      'supertonic_quality_desc':
+          'More synthesis steps give a cleaner voice and take longer.',
+      'supertonic_steps_fast': 'Fast',
+      'supertonic_steps_balanced': 'Balanced',
+      'supertonic_steps_high': 'High',
+      'supertonic_steps_custom': '{n} steps',
+      'voice_female': 'Female voice {n}',
+      'voice_male': 'Male voice {n}',
       'piper_precision': 'Model Precision',
       'piper_precision_desc':
           'Applies to every Piper voice. Changing it requires downloading the voices again.',
@@ -774,6 +786,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Un unico modello (~130–350 MB) con voci naturali per 8 lingue.',
       'engine_piper_desc':
           'Voci leggere per oltre 40 lingue: ogni voce si scarica separatamente.',
+      'engine_supertonic_desc':
+          'Un solo modello (~130 MB) che legge 31 lingue con le stesse dieci voci, veloce.',
+      'supertonic_model': 'Modello Vocale',
+      'supertonic_quality': 'Qualità',
+      'supertonic_quality_desc':
+          'Più passi di sintesi danno una voce più pulita e richiedono più tempo.',
+      'supertonic_steps_fast': 'Veloce',
+      'supertonic_steps_balanced': 'Bilanciata',
+      'supertonic_steps_high': 'Alta',
+      'supertonic_steps_custom': '{n} passi',
+      'voice_female': 'Voce femminile {n}',
+      'voice_male': 'Voce maschile {n}',
       'piper_precision': 'Precisione del Modello',
       'piper_precision_desc':
           'Vale per tutte le voci Piper. Se la cambi, le voci vanno scaricate di nuovo.',
@@ -904,6 +928,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Un único modelo (~130–350 MB) con voces naturales para 8 idiomas.',
       'engine_piper_desc':
           'Voces ligeras para más de 40 idiomas: cada voz se descarga por separado.',
+      'engine_supertonic_desc':
+          'Un solo modelo (~130 MB) que lee 31 idiomas con las mismas diez voces, rápido.',
+      'supertonic_model': 'Modelo de Voz',
+      'supertonic_quality': 'Calidad',
+      'supertonic_quality_desc':
+          'Más pasos de síntesis dan una voz más limpia y tardan más.',
+      'supertonic_steps_fast': 'Rápida',
+      'supertonic_steps_balanced': 'Equilibrada',
+      'supertonic_steps_high': 'Alta',
+      'supertonic_steps_custom': '{n} pasos',
+      'voice_female': 'Voz femenina {n}',
+      'voice_male': 'Voz masculina {n}',
       'piper_precision': 'Precisión del Modelo',
       'piper_precision_desc':
           'Se aplica a todas las voces Piper. Si la cambias, hay que volver a descargar las voces.',
@@ -1035,6 +1071,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Un seul modèle (~130–350 Mo) avec des voix naturelles pour 8 langues.',
       'engine_piper_desc':
           'Des voix légères pour plus de 40 langues : chaque voix se télécharge séparément.',
+      'engine_supertonic_desc':
+          'Un seul modèle (~130 Mo) qui lit 31 langues avec les mêmes dix voix, rapide.',
+      'supertonic_model': 'Modèle Vocal',
+      'supertonic_quality': 'Qualité',
+      'supertonic_quality_desc':
+          'Plus d\'étapes de synthèse donnent une voix plus nette et prennent plus de temps.',
+      'supertonic_steps_fast': 'Rapide',
+      'supertonic_steps_balanced': 'Équilibrée',
+      'supertonic_steps_high': 'Haute',
+      'supertonic_steps_custom': '{n} étapes',
+      'voice_female': 'Voix féminine {n}',
+      'voice_male': 'Voix masculine {n}',
       'piper_precision': 'Précision du Modèle',
       'piper_precision_desc':
           'S\'applique à toutes les voix Piper. Si vous la changez, les voix doivent être retéléchargées.',
@@ -1611,6 +1659,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             config!['voice']['piper_precision'] ??= 'int8';
             config!['voice']['language_models'] ??= <String, dynamic>{};
             config!['voice']['piper_language_models'] ??= <String, dynamic>{};
+            config!['voice']
+                ['supertonic_language_models'] ??= <String, dynamic>{};
+            config!['voice']['supertonic_steps'] ??= 5;
 
             final themeStr = config!['theme_mode'];
             if (themeStr == 'light') {
@@ -2107,12 +2158,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     return name;
   }
 
+  /// "F1" → "Female voice 1": the ten Supertonic voices have no names.
+  String _supertonicVoiceName(String id) {
+    final number = id.length > 1 ? id.substring(1) : '';
+    if (id.startsWith('F')) return t('voice_female').replaceAll('{n}', number);
+    if (id.startsWith('M')) return t('voice_male').replaceAll('{n}', number);
+    return id;
+  }
+
+  /// The Supertonic model is on disk (one model, listed with the downloads).
+  bool get _supertonicInstalled =>
+      installedModels.any((m) => m['engine'] == 'supertonic');
+
   String get _activeEngine =>
       (config?['voice']?['engine'] ?? 'kokoro') as String;
 
   /// Config key of the active engine's language → voice map.
   String get _languageModelsKey => switch (_activeEngine) {
         'piper' => 'piper_language_models',
+        'supertonic' => 'supertonic_language_models',
         'windows' => 'windows_language_models',
         _ => 'language_models',
       };
@@ -2295,8 +2359,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       borderRadius: BorderRadius.circular(14),
       items: [
         DropdownMenuItem(value: '', child: Text(t('none_disabled'))),
-        ...voices.map((v) =>
-            DropdownMenuItem(value: v, child: Text(_voiceDisplayName(v)))),
+        ...voices.map((v) => DropdownMenuItem(
+            value: v,
+            child: Text(_activeEngine == 'supertonic'
+                ? _supertonicVoiceName(v)
+                : _voiceDisplayName(v)))),
       ],
       onChanged: (val) {
         if (val != null) _setLanguageVoice(langCode, val);
@@ -2570,6 +2637,89 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// The Supertonic model (one, downloaded here or at the first reading) and
+  /// its quality: the number of synthesis steps.
+  Widget _buildSupertonicModelPicker() {
+    final textTheme = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final downloading = isDownloading && downloadEngine == 'supertonic';
+    final steps = (config!['voice']['supertonic_steps'] ?? 5) as int;
+    const presets = {3: 'fast', 5: 'balanced', 10: 'high'};
+    final installed = installedModels
+        .where((m) => m['engine'] == 'supertonic')
+        .map((m) => m['name'] as String?)
+        .firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(t('supertonic_model')),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(installed ?? 'Supertonic 3 (INT8, ~129 MB)',
+                  style: textTheme.bodyLarge),
+            ),
+            if (!_supertonicInstalled || downloading)
+              FilledButton.icon(
+                onPressed: isDownloading
+                    ? null
+                    : () => _startDownload(
+                        engine: 'supertonic', modelId: 'supertonic-3-int8'),
+                icon: downloading
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: cs.onSurface.withValues(alpha: 0.6),
+                        ),
+                      )
+                    : const Icon(Icons.download_rounded, size: 18),
+                label: Text(downloading ? t('downloading') : t('download')),
+              ),
+          ],
+        ),
+        if (downloading) _buildDownloadProgress(),
+        if (!isDownloading &&
+            downloadError != null &&
+            downloadEngine == 'supertonic')
+          _buildDownloadError(),
+        const SizedBox(height: 20),
+        _buildFieldLabel(t('supertonic_quality')),
+        DropdownButtonFormField<int>(
+          key: ValueKey('supertonic_steps_$steps'),
+          initialValue: steps,
+          isExpanded: true,
+          borderRadius: BorderRadius.circular(14),
+          items: [
+            for (final entry in presets.entries)
+              DropdownMenuItem(
+                  value: entry.key,
+                  child: Text(t('supertonic_steps_${entry.value}'))),
+            // A value set by hand in the configuration file
+            if (!presets.containsKey(steps))
+              DropdownMenuItem(
+                  value: steps,
+                  child: Text(t('supertonic_steps_custom')
+                      .replaceAll('{n}', '$steps'))),
+          ],
+          onChanged: (val) {
+            if (val != null) {
+              _updateNestedConfig('voice', 'supertonic_steps', val);
+            }
+          },
+        ),
+        const SizedBox(height: 6),
+        Text(
+          t('supertonic_quality_desc'),
+          style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPiperPrecisionPicker() {
     final textTheme = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
@@ -2601,13 +2751,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   String _installedModelTitle(Map<String, dynamic> m) {
-    if (m['engine'] == 'kokoro') return m['name'] ?? m['id'];
+    if (m['engine'] != 'piper') return m['name'] ?? m['id'];
     return _prettyVoiceName(m['name'] ?? m['id']);
   }
 
   String _installedModelSubtitle(Map<String, dynamic> m) {
     final parts = <String>[
-      m['engine'] == 'piper' ? 'Piper' : 'Kokoro',
+      switch (m['engine']) {
+        'piper' => 'Piper',
+        'supertonic' => 'Supertonic',
+        _ => 'Kokoro',
+      },
       if (m['language'] != null) _langName(m['language']),
       if (m['engine'] == 'piper') m['id'],
       if (m['precision'] != null) (m['precision'] as String).toUpperCase(),
@@ -2725,6 +2879,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                       value: 'kokoro', label: Text('Kokoro')),
                   const ButtonSegment<String>(
                       value: 'piper', label: Text('Piper')),
+                  const ButtonSegment<String>(
+                      value: 'supertonic', label: Text('Supertonic')),
                 ],
                 selected: {engine},
                 onSelectionChanged: (sel) => _setEngine(sel.first),
@@ -2734,6 +2890,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             Text(
               t(switch (engine) {
                 'piper' => 'engine_piper_desc',
+                'supertonic' => 'engine_supertonic_desc',
                 'windows' => 'engine_windows_desc',
                 _ => 'engine_kokoro_desc',
               }),
@@ -2743,6 +2900,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 20),
             switch (engine) {
               'piper' => _buildPiperPrecisionPicker(),
+              'supertonic' => _buildSupertonicModelPicker(),
               'windows' => _buildWindowsVoicesHint(),
               _ => _buildKokoroModelPicker(),
             },
