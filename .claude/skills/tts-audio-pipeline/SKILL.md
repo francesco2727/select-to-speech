@@ -21,11 +21,12 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
    - Uses `lingua-language-detector` (`_LINGUA_LANGUAGES` in `main.py`) to detect the language per segment when auto-detection or multi-language voice mapping is active. Read the language → voice map with `SelectToSpeechApp._language_voices()`, not from the configuration: the Windows engine fills it from the installed voices.
    - Expands currency symbols (`_CURRENCY_SYMBOLS`), math symbols (`_SYMBOL_WORDS`), and emojis (`emoji.demojize`) localized to the target language before synthesis.
 4. **Synthesis (`tts_engine.py` & `voice_manager.py`)**: `tts_engine_class()` picks the engine from `voice.engine` (`kokoro`, `piper`, or `windows`, see section 3). Sherpa-ONNX Kokoro:
-   - Models live in `~/.local/share/select-to-speech/voices/`:
+   - Models live in `get_data_dir() / "voices"` (`~/.local/share/select-to-speech/voices/` on Linux):
      - `kokoro-multi-lang-v1_0` (FP32, `model.onnx`)
      - `kokoro-int8-multi-lang-v1_0` (INT8, `model.int8.onnx`)
    - Speaker names (`af_heart`, `if_sara`, etc.) map to integer IDs via `SPEAKER_TO_ID` / `ID_TO_SPEAKER` in `voice_manager.py` and language prefixes in `_KOKORO_LANG_PREFIXES`.
    - Language hints are passed to `sherpa_onnx.GenerationConfig(extra={"lang": _KOKORO_LANG_CODES[lang]})`.
+   - A missing model is downloaded on first use. Every voice download goes through `voice_manager.DownloadTracker` (`try_begin()` refuses a second one), so `GET /download_status` shows it whoever started it. Engines call `self._announce_download(name, failed)` around it: the app sets `download_notice` to show a desktop notification (Linux).
 5. **Streaming Playback, Pitch Shift & Ducking (`audio_player.py` & `sound_feedback.py`)**:
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
    - Pitch shifting uses `pedalboard` (`Pedalboard([PitchShift(...)])`) when `pitch != 1.0`.

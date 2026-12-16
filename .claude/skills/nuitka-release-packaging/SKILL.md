@@ -17,6 +17,7 @@ The app ships as native packages built with **nfpm** (`packaging/nfpm.yaml`) fro
 /usr/bin/select-to-speech      -> ../lib/select-to-speech/backend/select-to-speech
 /usr/bin/select-to-speech-gui  -> ../lib/select-to-speech/gui/select-to-speech-gui
 /usr/share/applications/select-to-speech-gui.desktop
+/usr/share/applications/select-to-speech-daemon.desktop   (hidden, see section 7)
 /etc/xdg/autostart/select-to-speech.desktop
 /usr/share/icons/hicolor/scalable/apps/com.selecttospeech.gui.svg
 ```
@@ -42,6 +43,7 @@ Flags live only in `packaging/build-backend.sh` (`NUITKA_FLAGS`). `--onefile` mu
 
 Whenever you add, remove, or upgrade a package in `pyproject.toml`, update `NUITKA_FLAGS`:
 - **`--include-package` vs `--include-module`**: `--include-package=<name>` only for real packages (directories, e.g. `sherpa_onnx`, `fastapi`, `pulsectl`); `--include-module=<name>` for single-file modules and C-extension `.so` modules (e.g. `--include-module=pedalboard_native`). Passing a C-extension module to `--include-package` breaks compilation.
+- Linux-only packages (`pynput`, `Xlib`, `pulsectl`, `jeepney`) are in the Linux list only; `PIL` is in both (Pillow is used by the OCR overlay and pointer reading on every platform).
 - **Runtime data (`--include-package-data`)**: add it when a dependency loads non-code files at runtime (currently `emoji`, `certifi`). lingua does not need it: its models are compiled into its extension module.
 - **Exclusions (`--nofollow-import-to`)**: keep test suites, GUI toolkits and non-Linux backends (`_darwin`, `_win32`, `pytest`, `unittest`, `sherpa_onnx.cli`) excluded.
 - Dependencies are installed from the lock: `uv sync --frozen --no-dev --no-editable`.
@@ -57,7 +59,7 @@ The PyPI lingua wheel embeds the models of all 75 languages (~290 MB). The relea
 
 Libraries loaded from the system (everything else is bundled) are declared per format in `overrides:` of `nfpm.yaml` (names differ per distro):
 - `wl-clipboard`, GTK 3 (GUI; the tray icon is a StatusNotifierItem over GDBus in the bundled `libcnativeapi.so`, which also links libX11/libXi, both GTK 3 dependencies), **libEGL/libGLESv2** (`dlopen()`ed by libepoxy for Flutter rendering, so neither `ldd` nor GTK's dependencies catch it on minimal Debian/Ubuntu/Fedora), **PortAudio** (`pyaudio/_portaudio.so` links `libportaudio.so.2`, Nuitka does not bundle it), **libpulse** (pulsectl via ctypes), **libatomic** (`pedalboard_native.so`; missing from minimal Debian/Ubuntu/Fedora installs, part of `gcc-libs` on Arch).
-- OCR tools are `recommends`/`suggests` on deb/rpm. nfpm cannot emit pacman `optdepends`, so Arch lists them in `packaging/arch-postinstall.sh`.
+- OCR tools (Tesseract and its language data) are `recommends`/`suggests` on deb/rpm. No screenshot program (Spectacle, grim, slurp) is a dependency any more: the app photographs the screen itself (KWin D-Bus, `wlr-screencopy`). Do not add one back. nfpm cannot emit pacman `optdepends`, so Arch lists them in `packaging/arch-postinstall.sh`.
 - If you add a new system library or external binary, add it to all three formats in `nfpm.yaml`, to `system_check.py`, and to the README requirements.
 - Modules that load system C libraries at import time via `ctypes`/`cffi` (`pulsectl`, `pyaudio`) must catch **both** `(ImportError, OSError)`:
   ```python
@@ -80,6 +82,8 @@ The binary is compiled from `src/select_to_speech/entrypoint.py`; `dispatch(argv
 ## 7. Wayland taskbar identity (GUI binary name)
 
 The Flutter GUI binary is `select-to-speech-gui` (`BINARY_NAME` in `src/ui/linux/CMakeLists.txt`). On Wayland a GTK3 window's `app_id` is the **program name** (not `APPLICATION_ID`, which is only the D-Bus name `com.selecttospeech.gui`), and taskbars match it to the `.desktop` file **with the same name**. Hence the single desktop entry is `select-to-speech-gui.desktop`, with `StartupWMClass=select-to-speech-gui` for X11; the window icon name is set in `my_application.cc`.
+
+**Daemon desktop entry**: `packaging/select-to-speech-daemon.desktop` (`NoDisplay=true`) exists only so that KWin hands screenshots to the daemon: `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`. KWin matches it by the `Exec` path, which must stay the real backend binary (`/usr/lib/select-to-speech/backend/select-to-speech`, not the `/usr/bin` symlink), for KWin builds that enforce the check (KWin 6.8.4 on Fedora answered `/usr/bin/python3` without any entry). `install-local.sh` deliberately does not install it: there `Exec` would be the uv Python interpreter shared by every environment, granting screenshots to any Python program. The GlobalShortcuts portal identifies the app as `select-to-speech-gui` (`APP_ID` in `portal_shortcuts.py`), which must match the GUI desktop file name.
 
 **Icon name**: the app icon is `com.selecttospeech.gui` (same as the application id), installed as `com.selecttospeech.gui.svg` from `src/ui/images/select_to_speech_tray_icon.svg`. Do not rename it back to `select-to-speech`: KDE strips dash-separated suffixes from icon names (`select-to-speech` -> `select`) and finds the Breeze cursor icon before the hicolor one. The name must match in `packaging/nfpm.yaml` (dst), both `.desktop` files (`Icon=`), `install-local.sh`, `uninstall.sh` and `my_application.cc`.
 
@@ -111,7 +115,7 @@ Windows ships as one per-user Inno Setup installer, `select-to-speech-<version>-
 
 - CI: job `build-windows` on **`windows-2022`** (pinned, do not move to `windows-latest`); the `release` job adds the installer to the release and appends its hash to `SHA256SUMS`.
 - **One source for shared values**: the scripts read `NUITKA_VERSION`, `LINGUA_*`, `MATURIN_VERSION` and `LANGUAGES=(...)` from the Linux `.sh` scripts (`Get-ShellVariable` in `common.ps1`); do not repeat them in the `.ps1` files. `tests/test_packaging.py` checks that the variables they read exist.
-- **Nuitka flags** are a separate list in `build-backend.ps1`: when a dependency changes, update both lists. Windows has no `Xlib`/`pulsectl`/`pynput` and adds `pycaw`, `comtypes`, `psutil` (a pycaw dependency) and `PIL`. `--windows-console-mode=attach` keeps the daemon from opening a console window when the GUI starts it, while `--check`/`--help` still print in a terminal.
+- **Nuitka flags** are a separate list in `build-backend.ps1`: when a dependency changes, update both lists. Windows has no `Xlib`/`pulsectl`/`pynput`/`jeepney` and adds `pycaw`, `comtypes` and `psutil` (a pycaw dependency); `PIL` is in both lists. `--windows-console-mode=attach` keeps the daemon from opening a console window when the GUI starts it, while `--check`/`--help` still print in a terminal.
 - **No generated comtypes wrappers**: comtypes can generate a Python module per COM type library (`comtypes.gen`), but a generated module is tied to the date of the library file on the machine that wrote it, and Nuitka does not set `sys.frozen`, which is what makes comtypes skip that check. Modules generated at build time were therefore rejected on the user's computer, where the compiled program cannot write new ones. The app uses late binding instead (`CreateObject(progid, dynamic=True)` in `windows/sapi_engine.py`) and the build generates nothing: do not add `GetModule` or a plain `CreateObject`. `test-installer.ps1` checks that the installed daemon lists the Windows voices.
 - **Visual C++ runtime**: Flutter does not bundle `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`; `build-gui.ps1` copies them from the Visual Studio redistributable folder next to the executable. Keep this step, a fresh Windows does not have them.
 - **PowerShell**: the scripts must run in Windows PowerShell 5.1 (local) and PowerShell 7 (CI): ASCII only, no `&&`/ternary, run programs through `Invoke-Native` (stops on a non-zero exit code), no double quotes inside arguments passed to programs (5.1 drops them).
