@@ -1,6 +1,9 @@
 import pytest
 from unittest.mock import MagicMock, patch
 import sys
+import threading
+
+import numpy as np
 
 from select_to_speech.tts_engine import BaseTTSEngine
 from select_to_speech.config import VoiceConfig
@@ -255,8 +258,9 @@ def test_kokoro_synthesize_stream_early_stop():
         assert len(calls) == 1
 
 
-@pytest.mark.parametrize("version", ["2.0.0", "2.1.3"])
-def test_init_tts_rejects_sherpa_onnx_v2(version):
+@pytest.mark.parametrize("version", ["1.13.8", "2.0.3", ""])
+def test_init_tts_rejects_sherpa_onnx_without_phoneme_input(version):
+    """Before 2.0.4 the voices cannot be given the phonemes the app computes."""
     import types
     from select_to_speech.tts_engine import KokoroEngine
 
@@ -273,7 +277,8 @@ def test_init_tts_rejects_sherpa_onnx_v2(version):
             assert engine.tts is None
 
 
-def test_init_tts_accepts_sherpa_onnx_v1():
+@pytest.mark.parametrize("version", ["2.0.4", "2.1.0"])
+def test_init_tts_accepts_sherpa_onnx_v2(version):
     import types
     from select_to_speech.tts_engine import KokoroEngine
 
@@ -284,7 +289,7 @@ def test_init_tts_accepts_sherpa_onnx_v1():
     engine = KokoroEngine(config)
 
     fake_sherpa = types.ModuleType("sherpa_onnx")
-    fake_sherpa.__version__ = "1.13.8"
+    fake_sherpa.__version__ = version
     fake_sherpa.OfflineTtsKokoroModelConfig = MagicMock()
     fake_sherpa.OfflineTtsModelConfig = MagicMock()
     fake_sherpa.OfflineTtsConfig = MagicMock()
@@ -294,6 +299,90 @@ def test_init_tts_accepts_sherpa_onnx_v1():
         with patch.object(engine, "ensure_model_downloaded", return_value=True):
             assert engine._init_tts() is True
             assert engine.tts is not None
+    # espeak-ng is no longer inside sherpa-onnx: no data directory is passed
+    kwargs = fake_sherpa.OfflineTtsKokoroModelConfig.call_args.kwargs
+    assert "data_dir" not in kwargs and "dict_dir" not in kwargs
+
+
+def _kokoro_engine_with_fake_tts(language_models, language="en"):
+    from select_to_speech.config import VoiceConfig
+    from select_to_speech.tts_engine import KokoroEngine
+
+    engine = KokoroEngine(
+        VoiceConfig(engine="kokoro", language=language, language_models=language_models)
+    )
+    calls = []
+
+    def fake_generate(text, gen_config, callback=None):
+        phonemes = ["".join(chr(c) for c in s) for s in gen_config.phoneme_codepoints]
+        calls.append((text, phonemes))
+        callback(np.ones(10, dtype=np.float32), 1.0)
+
+    engine.tts = MagicMock(sample_rate=24000)
+    engine.tts.generate.side_effect = fake_generate
+    return engine, calls
+
+
+def test_kokoro_gives_the_model_phonemes_a_sentence_at_a_time(fake_espeak):
+    engine, calls = _kokoro_engine_with_fake_tts({"it": "if_sara"}, language="it")
+    with patch.object(engine, "_init_tts", return_value=True):
+        chunks = list(
+            engine.synthesize_stream("Prima frase, con virgola. Seconda frase!", "it")
+        )
+    assert calls == [
+        ("", ["Prima frase, con virgola."]),
+        ("", ["Seconda frase!"]),
+    ]
+    assert len(chunks) == 2
+    assert fake_espeak.selected == ["it"]
+
+
+@pytest.mark.parametrize(
+    "voice, espeak_voice", [("af_heart", "en-us"), ("bf_emma", "en-gb-x-rp")]
+)
+def test_kokoro_english_voices_use_their_accent(fake_espeak, voice, espeak_voice):
+    engine, _calls = _kokoro_engine_with_fake_tts({"en": voice})
+    with patch.object(engine, "_init_tts", return_value=True):
+        list(engine.synthesize_stream("A sentence.", "en"))
+    assert fake_espeak.selected == [espeak_voice]
+
+
+def test_kokoro_chinese_is_given_as_text(fake_espeak):
+    """Chinese is converted by the lexicon of the model, inside sherpa-onnx."""
+    engine, calls = _kokoro_engine_with_fake_tts({"zh": "zf_xiaobei"}, language="zh")
+    with patch.object(engine, "_init_tts", return_value=True):
+        list(engine.synthesize_stream("你好。再见。", "zh"))
+    assert calls == [("你好。", []), ("再见。", [])]
+    assert fake_espeak.selected == []
+
+
+def test_kokoro_stops_between_sentences(fake_espeak):
+    engine, calls = _kokoro_engine_with_fake_tts({"it": "if_sara"}, language="it")
+    stop_event = threading.Event()
+    original = engine.tts.generate.side_effect
+
+    def generate_then_stop(text, gen_config, callback=None):
+        original(text, gen_config, callback)
+        stop_event.set()
+
+    engine.tts.generate.side_effect = generate_then_stop
+    with patch.object(engine, "_init_tts", return_value=True):
+        list(engine.synthesize_stream("Uno. Due. Tre.", "it", stop_event=stop_event))
+    assert len(calls) == 1
+
+
+def test_missing_espeak_voice_is_an_error_not_silence(monkeypatch):
+    from conftest import FakeEspeak
+    from select_to_speech import phonemizer
+
+    monkeypatch.setattr(
+        phonemizer, "_shared", phonemizer.EspeakPhonemizer(FakeEspeak(voices=()))
+    )
+    engine, calls = _kokoro_engine_with_fake_tts({"it": "if_sara"}, language="it")
+    with patch.object(engine, "_init_tts", return_value=True):
+        with pytest.raises(phonemizer.PhonemizerUnavailable):
+            list(engine.synthesize_stream("Una frase.", "it"))
+    assert calls == []
 
 
 def test_kokoro_announces_a_download_and_its_failure(monkeypatch):

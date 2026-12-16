@@ -91,6 +91,8 @@ try {
     Write-Host $check.Output
     # The exit code depends on the machine (voices, Tesseract): only a crash fails
     Assert-That ($check.Output -match 'SELECT-TO-SPEECH' -and $check.Output -notmatch 'Traceback') '--check runs'
+    # espeak-ng is shipped inside the backend: without it Kokoro and Piper cannot speak
+    Assert-That ($check.Output -match 'espeak-ng \(built into the app\)') 'espeak-ng loads'
 
     # --- Daemon ------------------------------------------------------------------
     $daemon = Start-Process $backend -PassThru -WindowStyle Hidden

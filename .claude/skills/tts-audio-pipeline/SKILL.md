@@ -25,7 +25,9 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
      - `kokoro-multi-lang-v1_0` (FP32, `model.onnx`)
      - `kokoro-int8-multi-lang-v1_0` (INT8, `model.int8.onnx`)
    - Speaker names (`af_heart`, `if_sara`, etc.) map to integer IDs via `SPEAKER_TO_ID` / `ID_TO_SPEAKER` in `voice_manager.py` and language prefixes in `_KOKORO_LANG_PREFIXES`.
-   - Language hints are passed to `sherpa_onnx.GenerationConfig(extra={"lang": _KOKORO_LANG_CODES[lang]})`.
+   - **Phonemes come from the app, not from sherpa-onnx** (`phonemizer.py`): sherpa-onnx 2.x has no espeak-ng, and its own English lexicon path silently skips the words it does not know. `EspeakPhonemizer` calls the espeak-ng of the `espeakng-loader` package through ctypes (one lock: espeak-ng has global state) and returns one phoneme string per sentence; the engines pass it as `GenerationConfig.phoneme_codepoints`. espeak-ng decides where clauses end (so `U.S.`, `3.5`, `e.g.` stay whole); the pause mark of each clause is read from the text it consumed (`_pause_mark`: a colon pauses like a comma, a dash like a semicolon, as in sherpa-onnx 1.x). Do not pass `data_dir` to the model configs (ignored since 2.0) and do not go back below `MIN_SHERPA_VERSION`.
+   - Each engine says what the model is given in `_generation_units()`: `("phonemes", ipa)` or `("text", sentence)`, **one sentence per `generate()` call**, so that speech starts early and the stop request is seen between sentences. Kokoro: espeak-ng voice from `_KOKORO_LANG_CODES` (`en-gb-x-rp` for the `bf_`/`bm_` voices), Chinese as text (lexicon inside sherpa-onnx). Piper: the espeak-ng voice of `<voice>.onnx.json` (`piper_espeak_voice()`); a voice whose `phoneme_type` is not `espeak` is given text.
+   - A missing espeak-ng or voice raises `PhonemizerUnavailable`, which ends the reading with the error sound: never fall back to passing text silently. `--check` reports it (`_check_espeak`).
    - A missing model is downloaded on first use. Every voice download goes through `voice_manager.DownloadTracker` (`try_begin()` refuses a second one), so `GET /download_status` shows it whoever started it. Engines call `self._announce_download(name, failed)` around it: the app sets `download_notice` to show a desktop notification (Linux).
 5. **Streaming Playback, Pitch Shift & Ducking (`audio_player.py` & `sound_feedback.py`)**:
    - Synthesis runs in a producer thread pushing audio chunks to a bounded `queue.Queue`, consumed by `AudioPlayer.play_stream()`.
@@ -42,6 +44,8 @@ Scope: Text normalization, neural punctuation restoration, language detection, S
 - **Testing (`tests/`)**:
   - Run tests via `uv run pytest` (e.g., `uv run pytest tests/test_tts_engine.py tests/test_audio_player.py tests/test_text_normalizer.py`).
   - Mock `sherpa_onnx`, `pyaudio.PyAudio`, and `pulsectl.Pulse` in unit tests so tests pass in headless CI without audio devices or 350 MB model files.
+  - `tests/conftest.py` replaces espeak-ng with `FakeEspeak` for every test (fixture `fake_espeak`: the "phonemes" are the text itself, and it records the voices asked for). Only `tests/test_phonemizer.py` loads the real library.
+  - To check that a change keeps the phonemes of a language, compare them on real sentences before and after: a regular expression is not a substitute for espeak-ng's clause detection.
 
 ## 3. Windows
 

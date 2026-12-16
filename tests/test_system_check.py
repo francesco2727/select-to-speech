@@ -307,3 +307,17 @@ def test_linux_install_hints_follow_the_package_manager(
         assert line in out
     if command != "pacman":
         assert "pacman" not in out
+
+
+def test_check_fails_when_espeak_does_not_load(monkeypatch, caplog):
+    """Without espeak-ng the Kokoro and Piper voices cannot speak: --check says so."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    caplog.set_level(logging.INFO)
+    with (
+        patch("select_to_speech.system_check.shutil.which", return_value="/usr/bin/x"),
+        patch("select_to_speech.system_check._check_portaudio", return_value=True),
+        patch("select_to_speech.system_check._check_espeak", return_value=False),
+    ):
+        assert check_system_dependencies(lang="en") is False
+    assert "✗ espeak-ng [MISSING - REQUIRED]" in caplog.text
+    assert "reinstall Select-to-Speech" in caplog.text

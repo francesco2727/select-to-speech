@@ -7,12 +7,13 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 from collections import OrderedDict
-from typing import Callable, Iterator, Optional, Tuple, Union
+from typing import Callable, Iterable, Iterator, Optional, Tuple, Union
 
 import emoji
 import numpy as np
 
 from .config import VoiceConfig, get_data_dir
+from .phonemizer import shared_phonemizer, split_sentences
 from .voice_manager import (
     DEFAULT_PIPER_PRECISION,
     KOKORO_MODELS,
@@ -22,6 +23,7 @@ from .voice_manager import (
     is_piper_installed,
     load_piper_catalog,
     parse_voice_ref,
+    piper_espeak_voice,
     piper_model_dir,
     piper_model_file,
     resolve_piper_precision,
@@ -43,7 +45,9 @@ _KOKORO_LANG_PREFIXES: dict[str, tuple[str, ...]] = {
     "zh": ("zf_", "zm_"),
 }
 
-# Kokoro lang codes passed to espeak/sherpa GenerationConfig.extra["lang"]
+_KOKORO_BRITISH_PREFIXES = ("bf_", "bm_")
+
+# espeak-ng voice that phonemizes each Kokoro language
 _KOKORO_LANG_CODES: dict[str, str] = {
     "en": "en-us",
     "es": "es",
@@ -346,7 +350,8 @@ _RE_DIVIDE_DIGIT = re.compile(r"(?<=\d)\s*/\s*(?=\d)")
 _RE_DIVIDE_SPACED = re.compile(r"\s+/\s+")
 _RE_DATE_SEP = re.compile(r"[/-]")
 _RE_WHITESPACE = re.compile(r"\s+")
-_RE_SANITIZE_CHARS = re.compile(r"[^\w\s.,!?;:\'\"/-]")
+# Punctuation that makes pauses is kept, also the Chinese, Hindi and Arabic marks
+_RE_SANITIZE_CHARS = re.compile(r"[^\w\s.,!?;:\'\"/。，、！？；：।؟،؛-]")
 _RE_NEWLINE_WITH_PUNCT = re.compile(r"([.!?])\s*\n+")
 _RE_NEWLINE_NO_PUNCT = re.compile(r"([^.!?\s])\s*\n+")
 
@@ -538,6 +543,10 @@ class BaseTTSEngine(ABC):
         pass
 
 
+# sherpa-onnx 2.x has no espeak-ng: the phonemes come from phonemizer.py
+MIN_SHERPA_VERSION = (2, 0, 4)
+
+
 def _import_sherpa_onnx():
     """Import sherpa_onnx, or return None if it is missing or an unsupported version."""
     try:
@@ -551,25 +560,31 @@ def _import_sherpa_onnx():
 
     sherpa_version = getattr(sherpa_onnx, "__version__", "")
     try:
-        sherpa_major = int(sherpa_version.split(".")[0])
-    except (ValueError, IndexError):
-        sherpa_major = 0
-    if sherpa_major >= 2:
+        version = tuple(int(part) for part in sherpa_version.split(".")[:3])
+    except ValueError:
+        version = ()
+    if version < MIN_SHERPA_VERSION:
         logger.error(
-            "sherpa-onnx %s is not supported: starting from v2.0.0 espeak-ng G2P was removed, "
-            "so non-English languages (e.g. Italian) cannot be phonemized and will be garbled. "
-            "Install sherpa-onnx < 2.0.0.",
-            sherpa_version or ">=2",
+            "sherpa-onnx %s is not supported: the voices are given phonemes computed "
+            "by the app (GenerationConfig.phoneme_codepoints), which needs sherpa-onnx "
+            ">= %s.",
+            sherpa_version or "(unknown version)",
+            ".".join(str(part) for part in MIN_SHERPA_VERSION),
         )
         return None
     return sherpa_onnx
 
 
+# One thing to synthesize: ("text", sentence) or ("phonemes", IPA of a sentence)
+GenerationUnit = Tuple[str, str]
+
+
 class _SherpaEngine(BaseTTSEngine):
-    """Shared Sherpa-ONNX streaming synthesis for Kokoro and Piper.
+    """Shared Sherpa-ONNX streaming synthesis for Kokoro, Piper and Supertonic.
 
     Subclasses implement :meth:`_prepare_generation`, returning the loaded
-    ``OfflineTts`` and its ``GenerationConfig`` for a language.
+    ``OfflineTts`` and its ``GenerationConfig`` for a language, and
+    :meth:`_generation_units`, which turns the text into what the model is given.
     """
 
     def __init__(self, voice_config: VoiceConfig):
@@ -593,6 +608,32 @@ class _SherpaEngine(BaseTTSEngine):
         speed: float,
     ) -> Optional[Tuple[object, object, str]]:
         """Return ``(tts, gen_config, description)``, or None if no model is usable."""
+
+    def _generation_units(
+        self, text: str, language: Optional[str], phoneme_lang: Optional[str]
+    ) -> Iterable[GenerationUnit]:
+        """What to give the model, a sentence at a time.
+
+        One sentence per call is what makes speech start early and stop promptly:
+        the stop request is seen between two sentences.
+        """
+        return (("text", sentence) for sentence in split_sentences(text))
+
+    @staticmethod
+    def _generate_unit(tts, gen_config, kind: str, unit: str, callback=None):
+        if kind == "phonemes":
+            gen_config.phoneme_codepoints = [[ord(c) for c in unit]]
+            return tts.generate("", gen_config, callback=callback)
+        gen_config.phoneme_codepoints = []
+        return tts.generate(unit, gen_config, callback=callback)
+
+    @staticmethod
+    def _phoneme_units(text: str, espeak_voice: str) -> Iterable[GenerationUnit]:
+        """The text as phonemes of espeak-ng, a sentence at a time."""
+        return (
+            ("phonemes", sentence)
+            for sentence in shared_phonemizer().phonemize(text, espeak_voice)
+        )
 
     def synthesize_stream(
         self,
@@ -634,15 +675,19 @@ class _SherpaEngine(BaseTTSEngine):
 
         def _worker():
             try:
-                # Sanitize text without splitting into artificial small chunks
                 clean_text = self._sanitize_text(
                     text, language=language, already_preprocessed=True
                 )
                 if not clean_text:
                     return
 
-                with self._lock:
-                    tts.generate(clean_text, gen_config, callback=_on_samples)
+                for kind, unit in self._generation_units(
+                    clean_text, language, phoneme_lang
+                ):
+                    if stop_event is not None and stop_event.is_set():
+                        break
+                    with self._lock:
+                        self._generate_unit(tts, gen_config, kind, unit, _on_samples)
             except Exception as e:
                 synthesis_error[0] = e
                 logger.error(
@@ -690,9 +735,11 @@ class _SherpaEngine(BaseTTSEngine):
             if prepared is None:
                 return False
             tts, gen_config, desc = prepared
+            units = self._generation_units("a", self.voice_config.language, None)
             with self._lock:
                 logger.info(f"Pre-warming Sherpa-ONNX TTS engine ({desc})...")
-                tts.generate("a", gen_config)
+                for kind, unit in units:
+                    self._generate_unit(tts, gen_config, kind, unit)
             logger.info("Sherpa-ONNX TTS engine warmup completed.")
             return True
         except Exception as e:
@@ -784,7 +831,6 @@ class KokoroEngine(_SherpaEngine):
                 model_file = self.model_dir / info["model_file"]
                 voices_bin = self.model_dir / "voices.bin"
                 tokens_txt = self.model_dir / "tokens.txt"
-                espeak_dir = self.model_dir / "espeak-ng-data"
 
                 lexicons = []
                 for lex_name in ("lexicon-us-en.txt", "lexicon-zh.txt"):
@@ -805,8 +851,6 @@ class KokoroEngine(_SherpaEngine):
                     voices=str(voices_bin),
                     tokens=str(tokens_txt),
                     lexicon=lexicon_arg,
-                    data_dir=str(espeak_dir),
-                    dict_dir="",
                     length_scale=1.0,
                     lang="",
                 )
@@ -832,7 +876,7 @@ class KokoroEngine(_SherpaEngine):
         language: Optional[str] = None,
         phoneme_lang: Optional[str] = None,
     ) -> Tuple[int, str]:
-        """Resolve speaker integer ID and language code for sherpa GenerationConfig."""
+        """Resolve the speaker integer ID and the espeak-ng voice of the language."""
         voice_name = self.get_model_for_language(
             language or getattr(self.voice_config, "language", "en")
         )
@@ -845,8 +889,17 @@ class KokoroEngine(_SherpaEngine):
             if effective_lang
             else "en-us"
         )
+        if lang_code == "en-us" and voice_name.startswith(_KOKORO_BRITISH_PREFIXES):
+            lang_code = "en-gb-x-rp"
 
         return speaker_id, lang_code
+
+    def _generation_units(self, text, language, phoneme_lang):
+        _sid, lang_code = self._resolve_speaker_and_lang(language, phoneme_lang)
+        if lang_code == "zh":
+            # Chinese goes through the lexicon of the model, inside sherpa-onnx
+            return super()._generation_units(text, language, phoneme_lang)
+        return self._phoneme_units(text, lang_code)
 
     def _prepare_generation(self, language, phoneme_lang, speed):
         if not self._init_tts():
@@ -888,6 +941,8 @@ class PiperEngine(_SherpaEngine):
     def __init__(self, voice_config: VoiceConfig):
         super().__init__(voice_config)
         self._models: OrderedDict[tuple[str, str], object] = OrderedDict()
+        # espeak-ng voice of each voice key (None: the model takes text)
+        self._espeak_voices: dict[str, Optional[str]] = {}
 
     @property
     def precision(self) -> str:
@@ -964,8 +1019,6 @@ class PiperEngine(_SherpaEngine):
             model=str(model_file),
             lexicon="",
             tokens=str(model_dir / "tokens.txt"),
-            data_dir=str(model_dir / "espeak-ng-data"),
-            dict_dir="",
         )
         model_config = sherpa_onnx.OfflineTtsModelConfig(
             vits=vits_config,
@@ -981,6 +1034,7 @@ class PiperEngine(_SherpaEngine):
         tts = sherpa_onnx.OfflineTts(tts_config)
 
         with self._lock:
+            self._espeak_voices[key] = piper_espeak_voice(key, model_file)
             self._models[cache_key] = tts
             self._models.move_to_end(cache_key)
             while len(self._models) > self.MAX_LOADED_VOICES:
@@ -1006,6 +1060,13 @@ class PiperEngine(_SherpaEngine):
         gen_config.sid = sid
         gen_config.speed = speed
         return tts, gen_config, f"piper={key}, sid={sid}"
+
+    def _generation_units(self, text, language, phoneme_lang):
+        resolved = self._resolve_voice(language)
+        espeak_voice = self._espeak_voices.get(resolved[0]) if resolved else None
+        if espeak_voice is None:
+            return super()._generation_units(text, language, phoneme_lang)
+        return self._phoneme_units(text, espeak_voice)
 
     def _is_default_model_installed(self) -> bool:
         resolved = self._resolve_voice(self.voice_config.language)

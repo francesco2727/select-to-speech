@@ -258,7 +258,7 @@ def test_piper_voice_cache_evicts_least_recently_used(home):
         _install_fake_piper(home, key)
 
     fake_sherpa = MagicMock()
-    fake_sherpa.__version__ = "1.13.8"
+    fake_sherpa.__version__ = "2.0.4"
     fake_sherpa.OfflineTts.side_effect = lambda cfg: MagicMock()
     engine = PiperEngine(_piper_config())
     with patch(
@@ -308,6 +308,68 @@ def test_piper_stream_yields_model_sample_rate():
             )
         )
     assert [sr for _, sr in chunks] == [16000]
+
+
+def _write_piper_config(model_dir: Path, **config) -> None:
+    config_file = next(model_dir.glob("*.onnx.json"))
+    config_file.write_text(json.dumps(config))
+
+
+def test_piper_espeak_voice_comes_from_the_voice_config(home):
+    key = "pt_BR-faber-medium"
+    model_dir = _install_fake_piper(home, key)
+    model_file = vm.piper_model_file(model_dir)
+
+    _write_piper_config(model_dir, phoneme_type="espeak", espeak={"voice": "pt-br"})
+    assert vm.piper_espeak_voice(key, model_file) == "pt-br"
+
+    # A voice that is not phonemized by espeak-ng is given text
+    _write_piper_config(model_dir, phoneme_type="text")
+    assert vm.piper_espeak_voice(key, model_file) is None
+
+    # Without the config, the language of the voice key
+    next(model_dir.glob("*.onnx.json")).unlink()
+    assert vm.piper_espeak_voice(key, model_file) == "pt"
+
+
+def test_piper_is_installed_without_espeak_data(home):
+    """sherpa-onnx 2.x archives may come without espeak-ng-data: it is not used."""
+    key = "it_IT-paola-medium"
+    model_dir = _install_fake_piper(home, key)
+    (model_dir / "espeak-ng-data").rmdir()
+    assert vm.is_piper_installed(key, "int8")
+
+
+def test_piper_gives_the_model_phonemes_of_the_voice_language(home, fake_espeak):
+    import numpy as np
+    from select_to_speech.tts_engine import PiperEngine
+
+    key = "it_IT-paola-medium"
+    model_dir = _install_fake_piper(home, key)
+    _write_piper_config(model_dir, phoneme_type="espeak", espeak={"voice": "it"})
+    calls = []
+
+    def fake_generate(text, gen_config, callback=None):
+        calls.append(
+            (text, ["".join(chr(c) for c in s) for s in gen_config.phoneme_codepoints])
+        )
+        callback(np.ones(10, dtype=np.float32), 1.0)
+
+    tts = MagicMock(num_speakers=1, sample_rate=22050)
+    tts.generate.side_effect = fake_generate
+    fake_sherpa = MagicMock()
+    fake_sherpa.__version__ = "2.0.4"
+    fake_sherpa.OfflineTts.return_value = tts
+    engine = PiperEngine(_piper_config())
+    with patch(
+        "select_to_speech.tts_engine._import_sherpa_onnx", return_value=fake_sherpa
+    ):
+        chunks = list(engine.synthesize_stream("Ciao a tutti. Come va?", "it"))
+
+    assert calls == [("", ["Ciao a tutti."]), ("", ["Come va?"])]
+    assert len(chunks) == 2
+    assert fake_espeak.selected == ["it"]
+    assert "data_dir" not in fake_sherpa.OfflineTtsVitsModelConfig.call_args.kwargs
 
 
 def test_symbols_untouched_for_language_without_word_table():

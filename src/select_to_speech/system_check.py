@@ -45,6 +45,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_wl": "Allows intercepting and reading selected or copied text in native Wayland environments.",
         "desc_portaudio": "C audio library required by PyAudio to output synthesized speech to your speakers/headphones.",
         "desc_kokoro_model": "Neural voice model files required by Sherpa-ONNX to generate speech audio offline.",
+        "desc_espeak": "Converts text into phonemes for the Kokoro and Piper voices.",
+        "espeak_hint": "It ships with the app: reinstall Select-to-Speech.",
         "desc_pulse": "PulseAudio/PipeWire system library enabling automatic background audio ducking during speech.",
         "desc_tess": "Core OCR engine required to extract and read text directly from a screen area or screenshot.",
         "desc_langs": "Language packs and models (e.g. Italian and English) required by Tesseract OCR to recognize words and characters.",
@@ -87,6 +89,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_wl": "Permette l'intercettazione e la lettura del testo selezionato o copiato negli ambienti nativi Wayland.",
         "desc_portaudio": "Libreria audio C richiesta da PyAudio per riprodurre la voce sintetizzata attraverso gli altoparlanti/cuffie.",
         "desc_kokoro_model": "File del modello vocale neurale necessari a Sherpa-ONNX per generare la voce offline.",
+        "desc_espeak": "Converte il testo in fonemi per le voci Kokoro e Piper.",
+        "espeak_hint": "È incluso nell'app: reinstalla Select-to-Speech.",
         "desc_pulse": "Libreria di sistema PulseAudio/PipeWire che abilita l'abbassamento automatico del volume (audio ducking) durante la lettura.",
         "desc_tess": "Motore OCR di base necessario per estrarre e leggere il testo direttamente da un'area o screenshot dello schermo.",
         "desc_langs": "Pacchetti e modelli linguistici (es. italiano e inglese) necessari al motore OCR Tesseract per riconoscere le parole e i caratteri.",
@@ -129,6 +133,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_wl": "Permet d'intercepter et de lire le texte sélectionné ou copié dans les environnements Wayland natifs.",
         "desc_portaudio": "Bibliothèque audio C requise par PyAudio pour restituer la voix synthétisée sur vos haut-parleurs/écouteurs.",
         "desc_kokoro_model": "Fichiers de modèle vocal neuronal requis par Sherpa-ONNX pour générer la parole hors ligne.",
+        "desc_espeak": "Convertit le texte en phonèmes pour les voix Kokoro et Piper.",
+        "espeak_hint": "Il est fourni avec l'application : réinstallez Select-to-Speech.",
         "desc_pulse": "Bibliothèque système PulseAudio/PipeWire permettant l'atténuation automatique du son en arrière-plan pendant la lecture.",
         "desc_tess": "Moteur OCR de base requis pour extraire et lire le texte directement depuis une zone d'écran ou une capture.",
         "desc_langs": "Paquets et modèles linguistiques (ex. italien et anglais) requis par Tesseract OCR pour reconnaître les mots et caractères.",
@@ -171,6 +177,8 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_wl": "Permite interceptar y leer el texto seleccionado o copiado en entornos nativos de Wayland.",
         "desc_portaudio": "Librería de audio en C requerida por PyAudio para reproducir la voz sintetizada en sus altavoces/auriculares.",
         "desc_kokoro_model": "Archivos del modelo de voz neuronal requeridos por Sherpa-ONNX para generar voz sin conexión.",
+        "desc_espeak": "Convierte el texto en fonemas para las voces Kokoro y Piper.",
+        "espeak_hint": "Viene incluido en la aplicación: reinstala Select-to-Speech.",
         "desc_pulse": "Librería de sistema PulseAudio/PipeWire que permite la atenuación automática de volumen durante la lectura.",
         "desc_tess": "Motor OCR básico requerido para extraer y leer texto directamente desde un área de pantalla o captura.",
         "desc_langs": "Paquetes y modelos lingüísticos (ej. italiano e inglés) requeridos por el motor OCR Tesseract para reconocer palabras y caracteres.",
@@ -244,6 +252,16 @@ def _check_portaudio() -> bool:
         if Path(path).exists():
             return True
     return False
+
+
+def _check_espeak() -> bool:
+    """Check that espeak-ng (shipped with the app) loads and converts text."""
+    try:
+        from .phonemizer import EspeakPhonemizer
+
+        return EspeakPhonemizer().available()
+    except Exception:
+        return False
 
 
 def _check_windows_ducking() -> bool:
@@ -393,6 +411,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
     missing_required = []
     missing_optional = []
     missing_models = []
+    espeak_missing = False
 
     # 1. Required Core Dependencies
     logger.info(msg["req_header"])
@@ -428,6 +447,16 @@ def check_system_dependencies(lang: str | None = None) -> bool:
         )
         logger.error(f"    └─ {msg['purpose_label']} {desc_portaudio}")
         missing_required.append(("portaudio", pkg("portaudio"), desc_portaudio))
+
+    # espeak-ng (the phonemes of the Kokoro and Piper voices)
+    if _check_espeak():
+        logger.info(f"  ✓ espeak-ng ({msg['builtin_app_label']})")
+        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_espeak']}")
+    else:
+        logger.error(f"  ✗ espeak-ng {msg['missing_req_tag']}")
+        logger.error(f"    └─ {msg['purpose_label']} {msg['desc_espeak']}")
+        logger.error(f"    👉 {msg['espeak_hint']}")
+        espeak_missing = True
 
     # voices installed in Windows (the default engine there)
     if is_windows:
@@ -630,7 +659,7 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             f"     curl -fsSL {LEGACY_UNINSTALL_URL} | bash -s -- --user-only"
         )
 
-    if missing_required:
+    if missing_required or espeak_missing:
         return False
 
     logger.info(msg["all_ok_msg"])

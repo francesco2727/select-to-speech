@@ -48,7 +48,9 @@ $nuitkaFlags = @(
     '--include-package=comtypes'
     '--include-package=psutil'
     '--include-package=PIL'
+    '--include-package=espeakng_loader'
     '--include-package-data=emoji'
+    '--include-package-data=espeakng_loader'
     '--include-package-data=select_to_speech'
     '--include-package-data=certifi'
     # No console window when the GUI starts the daemon; --check and --help still
@@ -71,5 +73,13 @@ Invoke-Native $Python -m nuitka @nuitkaFlags 'src\select_to_speech\entrypoint.py
 
 New-Item -ItemType Directory -Force (Split-Path $outDir) | Out-Null
 Move-Item (Join-Path $buildDir 'entrypoint.dist') $outDir
+
+# espeak-ng (the phonemes of the Kokoro and Piper voices) is loaded with ctypes from
+# the espeakng_loader package: Nuitka copies the data of the package, not its library.
+$espeakDir = (& $Python -c 'import espeakng_loader, os; print(os.path.dirname(espeakng_loader.__file__))').Trim()
+Copy-Item (Join-Path $espeakDir 'espeak-ng.dll') (Join-Path $outDir 'espeakng_loader')
+if (-not (Test-Path (Join-Path $outDir 'espeakng_loader\espeak-ng-data'))) {
+    throw 'espeak-ng-data is missing from the backend'
+}
 
 Write-Host "Backend built in $outDir ($(Get-DirectorySize $outDir))"

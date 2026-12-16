@@ -17,6 +17,12 @@ All notable changes to this project will be documented in this file.
 - **Notice While a Voice Downloads**: a reading that has to download its voice first (Kokoro, ~350 MB, or a Piper voice) shows a desktop notification, and another one if the download fails. Before, nothing happened for half a minute.
 
 ### Changed
+- **sherpa-onnx 2.0.4**: the speech library moves from 1.13.8, the last release of the 1.x line, to 2.0.4. Since 2.0 sherpa-onnx no longer contains espeak-ng, which turned the text into phonemes for every language but English and Chinese (the reason the app had stayed on 1.x). The app now does that step itself (`phonemizer.py`): espeak-ng comes from the `espeakng-loader` package (new dependency, Linux and Windows) and the voices are given phonemes instead of text. The phonemes are those sherpa-onnx 1.13.8 computed, checked on the same sentences in English, Italian, French, Spanish, Portuguese and Hindi.
+  - Kokoro and Piper are given one sentence at a time: speech starts as soon as the first sentence is ready and a stop is seen between two sentences.
+  - Piper voices take their espeak-ng voice from the `.onnx.json` that comes with each voice.
+  - The British Kokoro voices (`bf_*`, `bm_*`) are phonemized as British English; before, as American.
+  - `select-to-speech --check` reports whether espeak-ng loads. The `espeak-ng-data` folder inside the downloaded models is no longer used.
+  - sherpa-onnx older than 2.0.4 is refused with a clear error, as 2.x was before.
 - **Default Reading Shortcut on GNOME**: `Alt + Q`, since GNOME keeps `Alt + Esc` to switch windows (the app never received it). Elsewhere it stays `Alt + Esc`; saved settings are not changed.
 - **Default Language from the Session (Linux)**: a new configuration takes its default voice language from `LC_ALL`/`LC_MESSAGES`/`LANG` when the voices speak it, otherwise English; the OCR languages are `ita+eng` in an Italian session and `eng` elsewhere. Before, both were always Italian. Saved settings and Windows are not changed.
 - **Own Screen Capture on Linux**: the OCR shortcut (Alt+R) no longer starts Spectacle or `slurp` + `grim`; the app photographs the screen and shows its own selection overlay, as it already did on Windows. No screenshot program has to be installed, and none is suggested by the packages or by `select-to-speech --check` any more.
@@ -29,6 +35,7 @@ All notable changes to this project will be documented in this file.
   - Reading under the pointer (Alt+E) uses the same photographs: Spectacle is no longer its fallback.
 
 ### Fixed
+- **Pauses in Chinese, Japanese, Hindi and Arabic**: the full stops, commas and question marks of these scripts (`。，！？`, `।`, `؟،`) were removed from the text before synthesis, so sentences were read without a pause between them. They are kept now.
 - **Settings Showing a Voice as Missing**: a voice downloaded by a reading (the first time the shortcut is used) went unnoticed by the settings window, which kept offering to download it until the GUI was restarted. Downloads started by a reading now show up in `GET /download_status`, and the settings follow them (progress bar and final message) and re-read the installed models when the window is shown again.
 - **Same Voice Downloaded Twice**: pressing Download in the settings while a reading was downloading the same voice started a second download of the same file. Downloads of the same model now wait for each other, and the settings are told one is already running.
 - **Download Stuck in the Settings**: if the backend was restarted while the settings followed a voice download, the progress bar stayed on "Downloading…" for good, since the new backend reports no download at all. The settings now stop waiting and re-read the installed models.

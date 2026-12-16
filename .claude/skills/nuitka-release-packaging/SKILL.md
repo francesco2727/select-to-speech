@@ -45,6 +45,7 @@ Whenever you add, remove, or upgrade a package in `pyproject.toml`, update `NUIT
 - **`--include-package` vs `--include-module`**: `--include-package=<name>` only for real packages (directories, e.g. `sherpa_onnx`, `fastapi`, `pulsectl`); `--include-module=<name>` for single-file modules and C-extension `.so` modules (e.g. `--include-module=pedalboard_native`). Passing a C-extension module to `--include-package` breaks compilation.
 - Linux-only packages (`pynput`, `Xlib`, `pulsectl`, `jeepney`) are in the Linux list only; `PIL` is in both (Pillow is used by the OCR overlay and pointer reading on every platform).
 - **Runtime data (`--include-package-data`)**: add it when a dependency loads non-code files at runtime (currently `emoji`, `certifi`). lingua does not need it: its models are compiled into its extension module.
+- **espeak-ng** comes from the `espeakng_loader` package, which loads its shared library with ctypes: Nuitka copies the package data (`espeak-ng-data`) but not the library, so both build scripts copy `libespeak-ng.so` / `espeak-ng.dll` into `dist/backend/espeakng_loader/` after the build. `test-packages.sh` and `test-installer.ps1` check that `--check` reports espeak-ng as loaded.
 - **Exclusions (`--nofollow-import-to`)**: keep test suites, GUI toolkits and non-Linux backends (`_darwin`, `_win32`, `pytest`, `unittest`, `sherpa_onnx.cli`) excluded.
 - Dependencies are installed from the lock: `uv sync --frozen --no-dev --no-editable`.
 
