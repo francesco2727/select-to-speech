@@ -228,6 +228,10 @@ def get_hardware_endpoint():
 # finds its voice missing downloads it too, and the settings must see that.
 
 
+# Engines whose models the app downloads (the Windows voices come with the system)
+DOWNLOADABLE_ENGINES = ("kokoro", "piper", "supertonic")
+
+
 def _piper_precision(precision: str | None) -> str:
     from select_to_speech.voice_manager import DEFAULT_PIPER_PRECISION, PIPER_PRECISIONS
 
@@ -241,12 +245,19 @@ def _piper_precision(precision: str | None) -> str:
 def run_download_thread(
     model_id: str, force: bool, engine: str = "kokoro", precision: str | None = None
 ):
-    from select_to_speech.voice_manager import download_kokoro, download_piper, downloads
+    from select_to_speech.voice_manager import (
+        download_kokoro,
+        download_piper,
+        download_supertonic,
+        downloads,
+    )
 
     success, error = False, None
     try:
         if engine == "piper":
             success = download_piper(model_id, precision or "int8", force=force)
+        elif engine == "supertonic":
+            success = download_supertonic(model_id, force=force)
         else:
             success = download_kokoro(model_id=model_id, force=force)
     except Exception as e:
@@ -263,10 +274,11 @@ def start_download(
     engine: str = "kokoro",
     precision: str | None = None,
 ):
-    if engine not in ("kokoro", "piper"):
+    if engine not in DOWNLOADABLE_ENGINES:
         raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
 
     from select_to_speech.voice_manager import (
+        SUPERTONIC_MODEL_ID,
         downloads,
         parse_voice_ref,
         resolve_piper_precision,
@@ -280,6 +292,9 @@ def start_download(
         precision = resolve_piper_precision(model_id, _piper_precision(precision))
     else:
         precision = None
+        if engine == "supertonic":
+            # One model: the caller need not know its id
+            model_id = SUPERTONIC_MODEL_ID
 
     # A forced download replaces the files on disk: unload them first, since Windows
     # cannot delete model files that are still mapped by a loaded model
@@ -317,6 +332,7 @@ def get_engines():
             "precisions": list(PIPER_PRECISIONS),
             "default_precision": DEFAULT_PIPER_PRECISION,
         },
+        {"id": "supertonic", "name": "Supertonic"},
     ]
     if sys.platform == "win32":
         # Voices installed in Windows: nothing to download, so no model management
@@ -329,8 +345,30 @@ def get_voices(engine: str = "kokoro", precision: str | None = None):
     """Voices per language for an engine; languages without voices are omitted.
 
     Shape: ``{lang: [{"id", "name", "quality", "precision", "size_bytes", "installed", "speakers"}]}``.
-    Kokoro voices are speakers of one model, so their size/installed fields are null.
+    Kokoro and Supertonic voices are speakers of one model, so their size/installed
+    fields are null.
     """
+    if engine == "supertonic":
+        from select_to_speech.voice_manager import (
+            SUPERTONIC_LANGUAGES,
+            SUPERTONIC_VOICES,
+        )
+
+        voices = [
+            {
+                "id": v,
+                "name": v,
+                "quality": None,
+                "precision": None,
+                "size_bytes": None,
+                "installed": None,
+                "speakers": [],
+            }
+            for v in SUPERTONIC_VOICES
+        ]
+        # Every voice speaks every language
+        return {lang: voices for lang in SUPERTONIC_LANGUAGES}
+
     if engine == "windows":
         if sys.platform != "win32":
             return {}
@@ -406,9 +444,12 @@ def get_model_installed(
     from select_to_speech.voice_manager import (
         is_kokoro_installed,
         is_piper_installed,
+        is_supertonic_installed,
         parse_voice_ref,
     )
 
+    if engine == "supertonic":
+        return {"installed": is_supertonic_installed()}
     if engine == "windows":
         if sys.platform != "win32":
             return {"installed": False}
@@ -441,13 +482,20 @@ def get_available_models():
 
 @app.get("/installed_models")
 def get_installed_models():
-    """Downloaded Kokoro models and Piper voices, with disk usage and whether they are in use."""
-    from select_to_speech.voice_manager import list_installed_models, parse_voice_ref
+    """Downloaded Kokoro and Supertonic models and Piper voices, with disk usage and
+    whether they are in use."""
+    from select_to_speech.voice_manager import (
+        SUPERTONIC_MODEL_ID,
+        list_installed_models,
+        parse_voice_ref,
+    )
 
     in_use: set[tuple[str, str, str | None]] = set()
     if sts_app:
         voice = sts_app.config.voice
         in_use.add(("kokoro", voice.model, None))
+        if voice.engine == "supertonic":
+            in_use.add(("supertonic", SUPERTONIC_MODEL_ID, None))
         for ref in voice.piper_language_models.values():
             if ref:
                 in_use.add(("piper", parse_voice_ref(ref)[0], voice.piper_precision))
@@ -459,11 +507,16 @@ def get_installed_models():
 
 @app.delete("/installed_models")
 def delete_installed_model(engine: str, model_id: str, precision: str | None = None):
-    from select_to_speech.voice_manager import delete_kokoro, delete_piper, downloads
+    from select_to_speech.voice_manager import (
+        delete_kokoro,
+        delete_piper,
+        delete_supertonic,
+        downloads,
+    )
 
     if downloads.is_downloading(engine, model_id):
         raise HTTPException(status_code=409, detail="This model is being downloaded")
-    if engine not in ("kokoro", "piper"):
+    if engine not in DOWNLOADABLE_ENGINES:
         raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'")
     if engine == "piper":
         precision = _piper_precision(precision)
@@ -472,6 +525,8 @@ def delete_installed_model(engine: str, model_id: str, precision: str | None = N
         sts_app.tts_engine.release_model(engine, model_id, precision)
     if engine == "piper":
         deleted = delete_piper(model_id, precision)
+    elif engine == "supertonic":
+        deleted = delete_supertonic(model_id)
     else:
         deleted = delete_kokoro(model_id)
     if not deleted:

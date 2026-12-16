@@ -4,7 +4,7 @@ Welcome! If you are an AI agent working on this project, please read this guide 
 
 ## Project Overview
 
-**Select-to-Speech** is a text-to-speech application that reads selected text aloud using a keyboard shortcut; it also reads a region of the screen through OCR and the paragraph under the mouse pointer. It is Wayland-native on Linux, and runs on Windows 10/11 as well, where it ships as a per-user installer. It supports automatic language detection and speaks offline with the Kokoro or Piper ONNX engines, or on Windows with the voices installed in the system.
+**Select-to-Speech** is a text-to-speech application that reads selected text aloud using a keyboard shortcut; it also reads a region of the screen through OCR and the paragraph under the mouse pointer. It is Wayland-native on Linux, and runs on Windows 10/11 as well, where it ships as a per-user installer. It supports automatic language detection and speaks offline with the Kokoro, Piper or Supertonic ONNX engines, or on Windows with the voices installed in the system.
 
 ### Architecture
 The project is split into two main components:
@@ -12,7 +12,7 @@ The project is split into two main components:
    - Located in the `src/select_to_speech/` directory (tests in `tests/`).
    - Built with Python 3.12+ and managed via `uv` (`uv run pytest`).
    - Uses FastAPI for IPC with the GUI: over a Unix Domain Socket on Linux, over loopback TCP with a per-run token on Windows.
-   - Responsible for global shortcuts (XDG GlobalShortcuts portal on GNOME/KDE Wayland, pynput elsewhere on Linux, `RegisterHotKey` on Windows), selected-text capture, screen capture with the app's own overlay and OCR (Tesseract), reading under the pointer, language detection, TTS synthesis (Sherpa-ONNX Kokoro/Piper, Windows voices), and audio playback.
+   - Responsible for global shortcuts (XDG GlobalShortcuts portal on GNOME/KDE Wayland, pynput elsewhere on Linux, `RegisterHotKey` on Windows), selected-text capture, screen capture with the app's own overlay and OCR (Tesseract), reading under the pointer, language detection, TTS synthesis (Sherpa-ONNX Kokoro/Piper/Supertonic, Windows voices; the phonemes for Kokoro and Piper come from espeak-ng in `phonemizer.py`, sherpa-onnx 2.x has none), and audio playback.
    - Everything Windows-specific lives in the `src/select_to_speech/windows/` subpackage; the hand-written Wayland client and overlay live in `src/select_to_speech/wayland/`, the KDE Plasma (KWin) integration in `kwin_*.py` / `kde_pointer.py`. D-Bus is spoken with `jeepney` (no `dbus-python`).
    - No external screenshot program (Spectacle, grim, slurp, Snipping Tool) is started: do not reintroduce one.
    - Built with Nuitka (`--standalone`) and shipped as native packages on Linux (`packaging/`) and as an Inno Setup installer on Windows (`packaging/windows/`).

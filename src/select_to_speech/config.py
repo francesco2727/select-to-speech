@@ -82,10 +82,10 @@ class AudioConfig(BaseModel):
 class VoiceConfig(BaseModel):
     """Voice configuration"""
 
-    engine: Literal["kokoro", "piper", "windows"] = Field(
+    engine: Literal["kokoro", "piper", "supertonic", "windows"] = Field(
         default_factory=_platform_default("kokoro", "windows"),
-        description="TTS engine: 'kokoro', 'piper', or 'windows' (voices installed "
-        "in Windows; the default there, and only available there)",
+        description="TTS engine: 'kokoro', 'piper', 'supertonic', or 'windows' (voices "
+        "installed in Windows; the default there, and only available there)",
     )
     model: str = Field("kokoro-multi-lang-v1_0", description="Kokoro model ID")
     language: str = Field(
@@ -110,6 +110,17 @@ class VoiceConfig(BaseModel):
         default_factory=dict,
         description="Piper: map of language codes to voice references ('voice_key' or 'voice_key#speaker_id')",
     )
+    supertonic_language_models: dict[str, str] = Field(
+        default_factory=lambda: {"en": "F1", "it": "F1"},
+        description="Supertonic: map of language codes to voice names (F1-F5, M1-M5); "
+        "one model speaks every language, a language without a voice is not detected",
+    )
+    supertonic_steps: int = Field(
+        5,
+        ge=2,
+        le=16,
+        description="Supertonic: synthesis steps (more steps: better quality, slower)",
+    )
     windows_language_models: dict[str, str] = Field(
         default_factory=dict,
         description="Windows voices: map of language codes to voice ids; a language "
@@ -130,6 +141,8 @@ class VoiceConfig(BaseModel):
         """Language → voice map of the active engine."""
         if self.engine == "piper":
             return self.piper_language_models
+        if self.engine == "supertonic":
+            return self.supertonic_language_models
         if self.engine == "windows":
             return self.windows_language_models
         return self.language_models
@@ -269,8 +282,11 @@ def _migrate_config_dict(config_dict: dict) -> dict:
         if engine == "windows" and sys.platform != "win32":
             # A configuration carried over from Windows: those voices do not exist here
             voice["engine"] = "kokoro"
-        elif engine not in ("kokoro", "piper", "windows"):
+        elif engine not in ("kokoro", "piper", "supertonic", "windows"):
             voice["engine"] = "kokoro"
+        steps = voice.get("supertonic_steps")
+        if steps is not None and not (isinstance(steps, int) and 2 <= steps <= 16):
+            voice["supertonic_steps"] = 5
         if voice.get("piper_precision") not in (None, "int8", "fp16", "fp32"):
             voice["piper_precision"] = "int8"
     return config_dict

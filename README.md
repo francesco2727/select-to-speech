@@ -10,7 +10,7 @@ Designed specifically for people with visual impairments, reading difficulties, 
 - **Read under the pointer** — point the mouse at any text, even text that cannot be selected, and press `Alt + E` to hear its paragraph. On Windows the text comes from the application itself through UI Automation when it exposes it (documents, web pages, buttons), otherwise from OCR; on KDE Plasma it is recognised from the screen around the pointer. Made for people who work with a screen magnifier
 - **Automatic language detection** — switches voice per language segment (e.g. Italian + English in the same paragraph)
 - **Multilingual text normalization** — automatically converts math operators (`+`, `-`, `%`, etc.) and currency symbols (`$`, `€`, `£`, `¥`, etc.) into natural spoken words based on the detected language
-- **TTS engines** — [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) running Kokoro (one model, natural voices for 8 languages) or Piper (184 lightweight voices in 42 languages), fully offline with a native C++ runtime
+- **TTS engines** — [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) running Kokoro (one model, natural voices for 8 languages), Piper (184 lightweight voices in 42 languages) or Supertonic (one fast model for 31 languages), fully offline with a native C++ runtime
 - **System tray GUI** — native tray icon with settings window
 - **Pause / resume / stop** playback from tray or keyboard
 
@@ -358,7 +358,7 @@ If the file does not exist, defaults are used. You can edit it manually or use t
 
 | Section | Description |
 |---|---|
-| `voice` | TTS engine (`kokoro` or `piper`), default language (on Linux, the language of the session when the voices speak it, else English), per-language voice mapping (`language_models` for Kokoro, `piper_language_models` for Piper) and Piper model precision (`piper_precision`) |
+| `voice` | TTS engine (`kokoro`, `piper` or `supertonic`), default language (on Linux, the language of the session when the voices speak it, else English), per-language voice mapping (`language_models` for Kokoro, `piper_language_models` for Piper, `supertonic_language_models` for Supertonic), Piper model precision (`piper_precision`) and Supertonic quality (`supertonic_steps`) |
 | `audio` | Output device, playback speed, pitch, and volume |
 | `keyboard` | Modifier and keys of the shortcuts (`modifier_key`, and per action `trigger_modifier`, `ocr_modifier`, …) |
 | `debug` | Set to `true` to enable verbose logging |
@@ -371,6 +371,8 @@ Choose the engine in **Settings → Voice**. The voice list only shows the langu
 **Kokoro**: one model (~130 MB INT8 or ~350 MB FP32) with 54 voices for English, Spanish, French, Hindi, Italian, Japanese, Portuguese and Chinese. It is downloaded on first use, from Settings, or with `select-to-speech --download`. Voice names follow the pattern `{lang_prefix}_{name}` (e.g. `if_sara` for Italian female, `af_heart` for American English female).
 
 **Piper**: 184 voices in 42 languages ([sherpa-onnx `tts-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)). Every voice is a separate model of 13–115 MB, downloaded from Settings or the first time a language uses it. The **Model Precision** setting (`piper_precision`: `int8`, the default, `fp16` or `fp32`) applies to all Piper voices; voices published only in FP32 use that. Multi-speaker voices (e.g. `en_US-libritts_r-medium`, 904 speakers) let you pick the speaker; the config stores it as `voice_key#speaker_id`. Speed, pitch and volume work with both engines, but Piper voices respond less to the speed slider than Kokoro: 0.5×–2.0× gives roughly 0.6×–1.6× with Piper, because its models cannot shorten or stretch each sound indefinitely.
+
+**Supertonic**: one model (~129 MB, [Supertonic 3](https://github.com/supertone-inc/supertonic)) that reads 31 languages with the same ten voices, five female (`F1`–`F5`) and five male (`M1`–`M5`): Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. It is about twice as fast as Kokoro on a CPU and its audio is 44.1 kHz. It is downloaded from Settings or at the first reading. A language is read, and detected, once it has a voice in `supertonic_language_models` (English and Italian by default). The **Quality** setting (`supertonic_steps`, 2–16, default 5) trades speed for a cleaner voice.
 
 Kurdish, Luxembourgish, Malayalam and Nepali Piper voices work as the default language but are not detected automatically, because the language detector does not support them.
 
@@ -392,4 +394,6 @@ Application logs are written to:
 
 Select-to-Speech is free software, released under the [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
 
-The voice models are not part of this repository and keep their own licenses: the Kokoro models are released under Apache-2.0, and each Piper voice has the license stated in its model card (see the [Piper voices](https://huggingface.co/rhasspy/piper-voices) catalog).
+The voice models are not part of this repository and keep their own licenses: the Kokoro models are released under Apache-2.0, each Piper voice has the license stated in its model card (see the [Piper voices](https://huggingface.co/rhasspy/piper-voices) catalog), and the Supertonic 3 model is released under the [OpenRAIL-M license](https://huggingface.co/Supertone/supertonic-3), which sets conditions on how the voices may be used.
+
+Text is turned into phonemes for Kokoro and Piper by [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0-or-later), shipped with the app.

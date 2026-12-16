@@ -1,7 +1,8 @@
-/// Names of the languages the TTS engines (Kokoro, Piper) can speak, in each GUI
+/// Names of the languages the TTS engines (Kokoro, Piper, Supertonic) can speak, in each GUI
 /// language. Keyed by ISO 639-1 code, then by GUI language code.
 const Map<String, Map<String, String>> languageNames = {
   'ar': {'en': 'Arabic', 'it': 'Arabo', 'es': 'Árabe', 'fr': 'Arabe'},
+  'bg': {'en': 'Bulgarian', 'it': 'Bulgaro', 'es': 'Búlgaro', 'fr': 'Bulgare'},
   'ca': {'en': 'Catalan', 'it': 'Catalano', 'es': 'Catalán', 'fr': 'Catalan'},
   'cs': {'en': 'Czech', 'it': 'Ceco', 'es': 'Checo', 'fr': 'Tchèque'},
   'cy': {'en': 'Welsh', 'it': 'Gallese', 'es': 'Galés', 'fr': 'Gallois'},
@@ -10,11 +11,13 @@ const Map<String, Map<String, String>> languageNames = {
   'el': {'en': 'Greek', 'it': 'Greco', 'es': 'Griego', 'fr': 'Grec'},
   'en': {'en': 'English', 'it': 'Inglese', 'es': 'Inglés', 'fr': 'Anglais'},
   'es': {'en': 'Spanish', 'it': 'Spagnolo', 'es': 'Español', 'fr': 'Espagnol'},
+  'et': {'en': 'Estonian', 'it': 'Estone', 'es': 'Estonio', 'fr': 'Estonien'},
   'eu': {'en': 'Basque', 'it': 'Basco', 'es': 'Euskera', 'fr': 'Basque'},
   'fa': {'en': 'Persian', 'it': 'Persiano', 'es': 'Persa', 'fr': 'Persan'},
   'fi': {'en': 'Finnish', 'it': 'Finlandese', 'es': 'Finés', 'fr': 'Finnois'},
   'fr': {'en': 'French', 'it': 'Francese', 'es': 'Francés', 'fr': 'Français'},
   'hi': {'en': 'Hindi', 'it': 'Hindi', 'es': 'Hindi', 'fr': 'Hindi'},
+  'hr': {'en': 'Croatian', 'it': 'Croato', 'es': 'Croata', 'fr': 'Croate'},
   'hu': {
     'en': 'Hungarian',
     'it': 'Ungherese',
@@ -54,6 +57,12 @@ const Map<String, Map<String, String>> languageNames = {
     'it': 'Lussemburghese',
     'es': 'Luxemburgués',
     'fr': 'Luxembourgeois'
+  },
+  'lt': {
+    'en': 'Lithuanian',
+    'it': 'Lituano',
+    'es': 'Lituano',
+    'fr': 'Lituanien'
   },
   'lv': {'en': 'Latvian', 'it': 'Lettone', 'es': 'Letón', 'fr': 'Letton'},
   'ml': {

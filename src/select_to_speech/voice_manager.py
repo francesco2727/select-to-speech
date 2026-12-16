@@ -1,4 +1,4 @@
-"""Voice model management for sherpa-onnx (Kokoro and Piper) — download, delete, and list models."""
+"""Voice model management for sherpa-onnx (Kokoro, Piper and Supertonic) — download, delete, and list models."""
 
 import functools
 import json
@@ -393,6 +393,81 @@ def delete_kokoro(model_id: str = "kokoro-multi-lang-v1_0") -> bool:
     return False
 
 
+# ── Sherpa-ONNX Supertonic ────────────────────────────────────────────────────
+#
+# One model that speaks every language it knows with the same ten voices. It reads
+# the characters of the text itself: no phonemes, no espeak-ng.
+
+SUPERTONIC_MODEL_ID = "supertonic-3-int8"
+SUPERTONIC_MODELS = {
+    SUPERTONIC_MODEL_ID: {
+        "name": "Supertonic 3 (INT8, ~129 MB)",
+        "size_mb": 129,
+        "archive": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        "dir_name": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+    },
+}
+SUPERTONIC_FILES = (
+    "duration_predictor.int8.onnx",
+    "text_encoder.int8.onnx",
+    "vector_estimator.int8.onnx",
+    "vocoder.int8.onnx",
+    "tts.json",
+    "unicode_indexer.bin",
+    "voice.bin",
+)
+# Speaker ids, in the order of voice.bin (the voice styles sorted by name)
+SUPERTONIC_VOICES = ("F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5")
+SUPERTONIC_LANGUAGES = (
+    "ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hi", "hr",
+    "hu", "id", "it", "ja", "ko", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk",
+    "sl", "sv", "tr", "uk", "vi",
+)  # fmt: skip
+
+
+def supertonic_model_dir(model_id: str = SUPERTONIC_MODEL_ID) -> Path:
+    return _voices_dir() / SUPERTONIC_MODELS[model_id]["dir_name"]
+
+
+def is_supertonic_installed(model_id: str = SUPERTONIC_MODEL_ID) -> bool:
+    """Return True if all the files of the Supertonic model are present locally."""
+    if model_id not in SUPERTONIC_MODELS:
+        return False
+    model_dir = supertonic_model_dir(model_id)
+    return all((model_dir / name).exists() for name in SUPERTONIC_FILES)
+
+
+def download_supertonic(
+    model_id: str = SUPERTONIC_MODEL_ID,
+    force: bool = False,
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> bool:
+    """Download and extract the Supertonic model archive. True on success."""
+    if model_id not in SUPERTONIC_MODELS:
+        logger.error("Unknown Supertonic model: %s", model_id)
+        return False
+    info = SUPERTONIC_MODELS[model_id]
+    with _archive_lock(info["dir_name"]):
+        if not force and is_supertonic_installed(model_id):
+            return True
+        ok = _tracked_download(
+            "supertonic", model_id, None, info["archive"], info["dir_name"], progress_cb
+        )
+    return ok and is_supertonic_installed(model_id)
+
+
+def delete_supertonic(model_id: str = SUPERTONIC_MODEL_ID) -> bool:
+    """Delete the local Supertonic model directory."""
+    if model_id not in SUPERTONIC_MODELS:
+        return False
+    model_dir = supertonic_model_dir(model_id)
+    if model_dir.is_dir():
+        shutil.rmtree(model_dir)
+        logger.info("Deleted %s", model_dir)
+        return True
+    return False
+
+
 # ── Sherpa-ONNX Piper (VITS) Voices ───────────────────────────────────────────
 #
 # Unlike Kokoro (one model, 54 speakers), every Piper voice is a separate model
@@ -603,7 +678,7 @@ def _dir_size(path: Path | str) -> int:
 
 
 def list_installed_models() -> list[dict]:
-    """Every downloaded Kokoro model and Piper voice, with its disk usage."""
+    """Every downloaded Kokoro or Supertonic model and Piper voice, with its disk usage."""
     voices_dir = _voices_dir()
     installed = []
     for model_id, info in KOKORO_MODELS.items():
@@ -612,6 +687,19 @@ def list_installed_models() -> list[dict]:
             installed.append(
                 {
                     "engine": "kokoro",
+                    "id": model_id,
+                    "precision": None,
+                    "name": info["name"],
+                    "language": None,
+                    "size_bytes": _dir_size(model_dir),
+                }
+            )
+    for model_id, info in SUPERTONIC_MODELS.items():
+        model_dir = voices_dir / info["dir_name"]
+        if model_dir.is_dir():
+            installed.append(
+                {
+                    "engine": "supertonic",
                     "id": model_id,
                     "precision": None,
                     "name": info["name"],

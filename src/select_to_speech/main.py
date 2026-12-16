@@ -31,12 +31,13 @@ from .screen_capture import ScreenCapture, capture_unavailable_message
 from .sound_feedback import SoundFeedback
 
 
-# ISO 639-1 code → lingua Language enum, for every language Kokoro or Piper can speak
+# ISO 639-1 code → lingua Language enum, for every language Kokoro, Piper or Supertonic can speak
 # that lingua can detect. Piper's Kurdish, Luxembourgish, Malayalam and Nepali are
 # not in lingua: they work as the default language only. Packaged builds embed only
 # these models (packaging/build-lingua.sh, kept in sync by tests/test_packaging.py).
 _LINGUA_LANGUAGES: dict[str, Language] = {
     "ar": Language.ARABIC,
+    "bg": Language.BULGARIAN,
     "ca": Language.CATALAN,
     "cs": Language.CZECH,
     "cy": Language.WELSH,
@@ -45,11 +46,13 @@ _LINGUA_LANGUAGES: dict[str, Language] = {
     "el": Language.GREEK,
     "en": Language.ENGLISH,
     "es": Language.SPANISH,
+    "et": Language.ESTONIAN,
     "eu": Language.BASQUE,
     "fa": Language.PERSIAN,
     "fi": Language.FINNISH,
     "fr": Language.FRENCH,
     "hi": Language.HINDI,
+    "hr": Language.CROATIAN,
     "hu": Language.HUNGARIAN,
     "id": Language.INDONESIAN,
     "is": Language.ICELANDIC,
@@ -57,6 +60,8 @@ _LINGUA_LANGUAGES: dict[str, Language] = {
     "ja": Language.JAPANESE,
     "ka": Language.GEORGIAN,
     "kk": Language.KAZAKH,
+    "ko": Language.KOREAN,
+    "lt": Language.LITHUANIAN,
     "lv": Language.LATVIAN,
     "nl": Language.DUTCH,
     "no": Language.BOKMAL,  # Piper's Norwegian voices are Bokmål ("nb" in lingua)
@@ -202,7 +207,7 @@ class SelectToSpeechApp:
         old_keyboard = self.config.keyboard
         self.config = config
 
-        # 1. Update TTS engine config (a new engine when switching Kokoro <-> Piper)
+        # 1. Update TTS engine config (a new engine when the engine changes)
         if config.voice.engine != old_engine:
             logger.info(f"Switching TTS engine: {old_engine} -> {config.voice.engine}")
             self.tts_engine.stop()
