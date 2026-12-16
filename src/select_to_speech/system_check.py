@@ -48,10 +48,6 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_pulse": "PulseAudio/PipeWire system library enabling automatic background audio ducking during speech.",
         "desc_tess": "Core OCR engine required to extract and read text directly from a screen area or screenshot.",
         "desc_langs": "Language packs and models (e.g. Italian and English) required by Tesseract OCR to recognize words and characters.",
-        "desc_spectacle": "Primary screen capture tool on KDE Wayland environments to select the screen rectangle for OCR reading.",
-        "desc_slurp_grim": "Fallback screen capture and selection tools on wlroots-based Wayland environments (e.g. Sway, Hyprland).",
-        "desc_ocr_missing": "Required to draw and capture the rectangular screen region during OCR reading (Alt+R).",
-        "desc_ocr_missing_summary": "Screen capture tools (KDE or wlroots).",
         "legacy_found": "[⚠] Leftovers of an old per-user installation were found:",
         "legacy_hint": "They can shadow the installed package and waste disk space. Remove them with:",
         "install_header_win": "INSTALLATION INSTRUCTIONS (WINDOWS)",
@@ -60,6 +56,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "The app's own selection overlay, used to select the screen rectangle for OCR reading.",
         "desc_pointer": "Reads the paragraph under the mouse pointer (Alt+E): text from accessibility on Windows, OCR of the screen around the pointer on KDE.",
         "pointer_needs_kde": "not available on this desktop: it needs KDE Plasma on Wayland",
+        "capture_needs_compositor": "not available on this desktop: it needs KDE Plasma or a wlroots compositor (Sway, Hyprland) on Wayland",
         "builtin_label": "built into Windows",
         "builtin_app_label": "built into the app",
         "win_langs_hint": "Run the Tesseract installer again and select the additional language data (e.g. Italian).",
@@ -93,10 +90,6 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_pulse": "Libreria di sistema PulseAudio/PipeWire che abilita l'abbassamento automatico del volume (audio ducking) durante la lettura.",
         "desc_tess": "Motore OCR di base necessario per estrarre e leggere il testo direttamente da un'area o screenshot dello schermo.",
         "desc_langs": "Pacchetti e modelli linguistici (es. italiano e inglese) necessari al motore OCR Tesseract per riconoscere le parole e i caratteri.",
-        "desc_spectacle": "Strumento principale di cattura schermo su ambienti KDE Wayland per selezionare il rettangolo di schermo da leggere con l'OCR.",
-        "desc_slurp_grim": "Strumenti di cattura schermo e selezione area di fallback su ambienti Wayland basati su wlroots (es. Sway, Hyprland).",
-        "desc_ocr_missing": "Necessario per disegnare e catturare l'area rettangolare dello schermo durante la lettura OCR (Alt+R).",
-        "desc_ocr_missing_summary": "Strumenti per la cattura dell'area di schermo (KDE o wlroots).",
         "legacy_found": "[⚠] Trovati residui di una vecchia installazione per utente:",
         "legacy_hint": "Possono prevalere sul pacchetto installato e occupano spazio. Rimuovili con:",
         "install_header_win": "ISTRUZIONI PER L'INSTALLAZIONE (WINDOWS)",
@@ -105,6 +98,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Selezione a schermo dell'app, usata per scegliere il rettangolo di schermo da leggere con l'OCR.",
         "desc_pointer": "Legge il paragrafo sotto il puntatore del mouse (Alt+E): testo dall'accessibilità su Windows, OCR dello schermo attorno al puntatore su KDE.",
         "pointer_needs_kde": "non disponibile su questo desktop: richiede KDE Plasma su Wayland",
+        "capture_needs_compositor": "non disponibile su questo desktop: richiede KDE Plasma o un compositor wlroots (Sway, Hyprland) su Wayland",
         "builtin_label": "integrato in Windows",
         "builtin_app_label": "integrato nell'app",
         "win_langs_hint": "Esegui di nuovo l'installer di Tesseract e seleziona i dati linguistici aggiuntivi (es. italiano).",
@@ -138,10 +132,6 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_pulse": "Bibliothèque système PulseAudio/PipeWire permettant l'atténuation automatique du son en arrière-plan pendant la lecture.",
         "desc_tess": "Moteur OCR de base requis pour extraire et lire le texte directement depuis une zone d'écran ou une capture.",
         "desc_langs": "Paquets et modèles linguistiques (ex. italien et anglais) requis par Tesseract OCR pour reconnaître les mots et caractères.",
-        "desc_spectacle": "Outil de capture d'écran principal sur KDE Wayland pour sélectionner le rectangle d'écran à lire par OCR.",
-        "desc_slurp_grim": "Outils de capture d'écran et de sélection de secours sur les environnements Wayland basés sur wlroots (ex. Sway, Hyprland).",
-        "desc_ocr_missing": "Requis pour dessiner et capturer la zone rectangulaire de l'écran lors de la lecture OCR (Alt+R).",
-        "desc_ocr_missing_summary": "Outils de capture d'écran (KDE ou wlroots).",
         "legacy_found": "[⚠] Des restes d'une ancienne installation par utilisateur ont été trouvés :",
         "legacy_hint": "Ils peuvent masquer le paquet installé et occupent de l'espace disque. Supprimez-les avec :",
         "install_header_win": "INSTRUCTIONS D'INSTALLATION (WINDOWS)",
@@ -150,6 +140,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Sélection à l'écran de l'application, utilisée pour choisir le rectangle d'écran à lire par OCR.",
         "desc_pointer": "Lit le paragraphe sous le pointeur de la souris (Alt+E) : texte de l'accessibilité sous Windows, OCR de l'écran autour du pointeur sous KDE.",
         "pointer_needs_kde": "non disponible sur ce bureau : nécessite KDE Plasma sous Wayland",
+        "capture_needs_compositor": "non disponible sur ce bureau : nécessite KDE Plasma ou un compositeur wlroots (Sway, Hyprland) sous Wayland",
         "builtin_label": "intégré à Windows",
         "builtin_app_label": "intégré à l'application",
         "win_langs_hint": "Relancez l'installateur de Tesseract et sélectionnez les données linguistiques supplémentaires (ex. italien).",
@@ -183,10 +174,6 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_pulse": "Librería de sistema PulseAudio/PipeWire que permite la atenuación automática de volumen durante la lectura.",
         "desc_tess": "Motor OCR básico requerido para extraer y leer texto directamente desde un área de pantalla o captura.",
         "desc_langs": "Paquetes y modelos lingüísticos (ej. italiano e inglés) requeridos por el motor OCR Tesseract para reconocer palabras y caracteres.",
-        "desc_spectacle": "Herramienta principal de captura de pantalla en entornos KDE Wayland para seleccionar el rectángulo de pantalla para lectura OCR.",
-        "desc_slurp_grim": "Herramientas de captura y selección de pantalla de respaldo en entornos Wayland basados en wlroots (ej. Sway, Hyprland).",
-        "desc_ocr_missing": "Requerido para dibujar y capturar el área rectangular de la pantalla durante la lectura OCR (Alt+R).",
-        "desc_ocr_missing_summary": "Herramientas para la captura del área de pantalla (KDE o wlroots).",
         "legacy_found": "[⚠] Se encontraron restos de una antigua instalación por usuario:",
         "legacy_hint": "Pueden ocultar el paquete instalado y ocupan espacio en disco. Elimínelos con:",
         "install_header_win": "INSTRUCCIONES DE INSTALACIÓN (WINDOWS)",
@@ -195,6 +182,7 @@ _CHECK_MESSAGES: dict[str, dict[str, str]] = {
         "desc_win_capture": "Selección en pantalla de la aplicación, usada para elegir el rectángulo de pantalla para lectura OCR.",
         "desc_pointer": "Lee el párrafo bajo el puntero del ratón (Alt+E): texto de la accesibilidad en Windows, OCR de la pantalla alrededor del puntero en KDE.",
         "pointer_needs_kde": "no disponible en este escritorio: necesita KDE Plasma en Wayland",
+        "capture_needs_compositor": "no disponible en este escritorio: necesita KDE Plasma o un compositor wlroots (Sway, Hyprland) en Wayland",
         "builtin_label": "integrado en Windows",
         "builtin_app_label": "integrado en la aplicación",
         "win_langs_hint": "Ejecute de nuevo el instalador de Tesseract y seleccione los datos de idioma adicionales (ej. italiano).",
@@ -310,7 +298,6 @@ _PACKAGE_NAMES = {
         "tesseract": "tesseract-ocr",
         "tesseract-data-ita": "tesseract-ocr-ita",
         "tesseract-data-eng": "tesseract-ocr-eng",
-        "spectacle": "kde-spectacle",
     },
     "dnf": {
         "libpulse": "pulseaudio-libs",
@@ -564,38 +551,16 @@ def check_system_dependencies(lang: str | None = None) -> bool:
             )
         )
 
-    # screen region capture: the app's own overlay on Windows, spectacle (or slurp+grim) on Linux
-    if is_windows:
+    # screen region capture: the app's own overlay on every platform
+    from .screen_capture import ScreenCapture
+
+    if is_windows or ScreenCapture.is_available():
         logger.info(f"  ✓ screen region selection ({msg['builtin_app_label']})")
-        logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_capture']}")
     else:
-        has_spectacle = shutil.which("spectacle") is not None
-        has_grim_slurp = (
-            shutil.which("grim") is not None and shutil.which("slurp") is not None
-        )
-        desc_spectacle = msg["desc_spectacle"]
-        desc_slurp_grim = msg["desc_slurp_grim"]
+        logger.info(f"  ⚠ screen region selection: {msg['capture_needs_compositor']}")
+    logger.info(f"    └─ {msg['purpose_label']} {msg['desc_win_capture']}")
 
-        if has_spectacle:
-            logger.info(f"  ✓ spectacle ({msg['package_label']} {pkg('spectacle')})")
-            logger.info(f"    └─ {msg['purpose_label']} {desc_spectacle}")
-        elif has_grim_slurp:
-            logger.info(f"  ✓ slurp & grim ({msg['packages_label']} slurp grim)")
-            logger.info(f"    └─ {msg['purpose_label']} {desc_slurp_grim}")
-        else:
-            logger.warning(
-                f"  ⚠ spectacle (slurp + grim) ({msg['packages_label']} {pkg('spectacle slurp grim')}) {msg['missing_opt_tag']}"
-            )
-            logger.warning(f"    └─ {msg['purpose_label']} {msg['desc_ocr_missing']}")
-            missing_optional.append(
-                (
-                    "spectacle (slurp+grim)",
-                    pkg("spectacle slurp grim"),
-                    msg["desc_ocr_missing_summary"],
-                )
-            )
-
-    # reading under the pointer: UI Automation on Windows, KWin + Spectacle on KDE Plasma
+    # reading under the pointer: UI Automation on Windows, KWin on KDE Plasma
     if is_windows:
         logger.info(f"  ✓ read under the pointer ({msg['builtin_label']})")
         logger.info(f"    └─ {msg['purpose_label']} {msg['desc_pointer']}")

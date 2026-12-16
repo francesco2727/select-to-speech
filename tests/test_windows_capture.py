@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from select_to_speech import ocr_engine
 from select_to_speech.ocr_engine import OcrEngine, find_tesseract
+from select_to_speech.linux_capture import LinuxScreenCapture
 from select_to_speech.screen_capture import ScreenCapture
 from select_to_speech.windows.capture import Selection, WindowsScreenCapture
 
@@ -189,10 +190,11 @@ def test_screen_capture_uses_the_windows_overlay_on_windows(tmp_path, monkeypatc
 
     with (
         patch.object(WindowsScreenCapture, "capture_region", fake_capture),
-        patch("select_to_speech.screen_capture.subprocess.run") as run,
+        patch.object(LinuxScreenCapture, "capture_region") as linux,
     ):
         assert ScreenCapture.capture_region(out) is True
-    run.assert_not_called()
+        assert ScreenCapture.is_available() is True
+    linux.assert_not_called()
 
 
 # --- Tesseract discovery -------------------------------------------------------------

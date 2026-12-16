@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Select to Speech (speech daemon)
+Comment=Lets the speech daemon photograph the screen on KDE Plasma, for OCR and reading under the pointer
+Exec=/usr/lib/select-to-speech/backend/select-to-speech
+Icon=com.selecttospeech.gui
+NoDisplay=true
+# KWin hands screenshots (org.kde.KWin.ScreenShot2) only to the programs that ask for it here
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

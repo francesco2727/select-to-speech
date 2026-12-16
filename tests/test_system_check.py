@@ -221,7 +221,22 @@ def test_linux_install_hints_are_unchanged(monkeypatch, caplog):
         "tesseract language packs (packages: tesseract-data-ita tesseract-data-eng) "
         "[MISSING - OPTIONAL]"
     ) in out
-    assert "grim" in out and "winget" not in out
+    assert "winget" not in out
+    # The screen capture is the app's own: no tool to install for it
+    for tool in ("spectacle", "grim", "slurp"):
+        assert tool not in out
+    assert "screen region selection: not available on this desktop" in out
+
+
+def test_linux_check_reports_the_builtin_screen_capture(monkeypatch, caplog):
+    monkeypatch.setattr(sys, "platform", "linux")
+    caplog.set_level(logging.INFO)
+    with (
+        patch("select_to_speech.system_check.shutil.which", return_value=None),
+        patch("select_to_speech.linux_capture.is_available", return_value=True),
+    ):
+        check_system_dependencies(lang="en")
+    assert "✓ screen region selection (built into the app)" in caplog.text
 
 
 def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
@@ -243,7 +258,7 @@ def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
             "INSTALLATION INSTRUCTIONS (DEBIAN / UBUNTU)",
             [
                 "sudo apt install wl-clipboard",
-                "sudo apt install grim kde-spectacle libpulse0 slurp "
+                "sudo apt install libpulse0 "
                 "tesseract-ocr tesseract-ocr-eng tesseract-ocr-ita",
                 "(packages: tesseract-ocr-ita tesseract-ocr-eng)",
             ],
@@ -253,7 +268,7 @@ def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
             "INSTALLATION INSTRUCTIONS (FEDORA)",
             [
                 "sudo dnf install wl-clipboard",
-                "sudo dnf install grim pulseaudio-libs slurp spectacle "
+                "sudo dnf install pulseaudio-libs "
                 "tesseract tesseract-langpack-eng tesseract-langpack-ita",
             ],
         ),
@@ -262,7 +277,7 @@ def test_hardware_info_reads_cpu_name_from_registry_on_windows(monkeypatch):
             "INSTALLATION INSTRUCTIONS (ARCH LINUX)",
             [
                 "sudo pacman -S wl-clipboard",
-                "sudo pacman -S grim libpulse slurp spectacle "
+                "sudo pacman -S libpulse "
                 "tesseract tesseract-data-eng tesseract-data-ita",
             ],
         ),

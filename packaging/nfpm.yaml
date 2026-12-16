@@ -38,10 +38,6 @@ overrides:
       - tesseract-ocr
       - tesseract-ocr-eng
       - tesseract-ocr-ita
-    suggests:
-      - kde-spectacle
-      - grim
-      - slurp
   rpm:
     depends:
       - wl-clipboard
@@ -55,10 +51,6 @@ overrides:
       - tesseract
       - tesseract-langpack-eng
       - tesseract-langpack-ita
-    suggests:
-      - spectacle
-      - grim
-      - slurp
   archlinux:
     depends:
       - wl-clipboard
@@ -89,6 +81,9 @@ contents:
   # and taskbars match the window to the .desktop file with that name.
   - src: packaging/select-to-speech-gui.desktop
     dst: /usr/share/applications/select-to-speech-gui.desktop
+  # The daemon's own entry: on KDE Plasma it is what lets it photograph the screen
+  - src: packaging/select-to-speech-daemon.desktop
+    dst: /usr/share/applications/select-to-speech-daemon.desktop
   - src: packaging/select-to-speech-autostart.desktop
     dst: /etc/xdg/autostart/select-to-speech.desktop
     type: config|noreplace

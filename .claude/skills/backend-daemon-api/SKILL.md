@@ -38,7 +38,7 @@ When introducing or renaming a setting, follow this checklist:
 - **Global Shortcuts (`keyboard_handler.py`)**:
   - Combines a modifier (`alt`, `ctrl`, `shift`) with action keys (`trigger_key`, `pause_key`, `stop_key`, `ocr_key`). Debounced in `main.py` via `_shortcut_lock`. Default shortcuts are the same on every platform (Alt+Esc/R/W/S).
 - **Screen Capture & OCR (`screen_capture.py`, `ocr_engine.py`)**:
-  - Captures screen regions via desktop portals / Wayland screenshot utilities and extracts text using Tesseract (`ocr.language`, e.g., `ita+eng`).
+  - Captures screen regions with the app's own overlay, never with an external screenshot program: `linux_capture.py` on Linux (photographs from KWin via `kwin_screenshot.py` on KDE Plasma, from `wlr-screencopy` via `wayland/screencopy.py` on wlroots; overlay in `wayland/overlay.py` over the hand-written Wayland client `wayland/client.py`), `windows/capture.py` on Windows. Text is extracted with Tesseract (`ocr.language`, e.g., `ita+eng`).
 - **System Check (`system_check.py`)**:
   - Provides `main_check()`, `main_audio_devices()`, `get_audio_devices()`, and `get_hardware_info()`. If you add a new external binary requirement (e.g., a Wayland tool or library), register it in `system_check.py` and update `README.md`.
 

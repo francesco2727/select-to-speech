@@ -27,7 +27,7 @@ from .pointer_reader import (
     make_tesseract_ocr,
     pointer_unavailable_message,
 )
-from .screen_capture import ScreenCapture
+from .screen_capture import ScreenCapture, capture_unavailable_message
 from .sound_feedback import SoundFeedback
 
 
@@ -464,6 +464,11 @@ class SelectToSpeechApp:
             )
             return
 
+        if not ScreenCapture.is_available():
+            logger.warning("OCR requested but the screen cannot be captured on this desktop")
+            self._speak_notice(capture_unavailable_message(self.config.voice.language))
+            return
+
         if getattr(self.config.audio, "sound_feedback", True):
             SoundFeedback.play_ocr_start()
 
@@ -522,9 +527,7 @@ class SelectToSpeechApp:
 
         if not is_kde_wayland():
             return None
-        return PointerReader(
-            KdeScreen(self._runtime_file("select_to_speech_screen.png")), ocr
-        )
+        return PointerReader(KdeScreen(), ocr)
 
     def _speak_notice(self, text: str) -> None:
         language = self.config.voice.language
