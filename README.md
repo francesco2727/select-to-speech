@@ -6,7 +6,7 @@ Designed specifically for people with visual impairments, reading difficulties, 
 
 - **Designed for accessibility** — tailored for visually impaired users to instantly listen to any on-screen text without complex screen reader setup
 - **Read selected text** — highlight any text and press a hotkey to hear it spoken
-- **Screen OCR & read** — draw a screen region (`Alt + r`) with `slurp`/`grim` (or KDE Spectacle) to extract text via Tesseract and read it aloud
+- **Screen OCR & read** — draw a screen region (`Alt + r`) on the app's own overlay, which freezes and dims the screen, to extract text via Tesseract and read it aloud. No screenshot program is needed: it works on KDE Plasma and on wlroots compositors (Sway, Hyprland), and on Windows
 - **Read under the pointer** — point the mouse at any text, even text that cannot be selected, and press `Alt + E` to hear its paragraph. On Windows the text comes from the application itself through UI Automation when it exposes it (documents, web pages, buttons), otherwise from OCR; on KDE Plasma it is recognised from the screen around the pointer. Made for people who work with a screen magnifier
 - **Automatic language detection** — switches voice per language segment (e.g. Italian + English in the same paragraph)
 - **Multilingual text normalization** — automatically converts math operators (`+`, `-`, `%`, etc.) and currency symbols (`$`, `€`, `£`, `¥`, etc.) into natural spoken words based on the detected language
@@ -108,17 +108,27 @@ The development install compiles `pyaudio` and the Flutter GUI, so it also needs
 | | Arch | Debian / Ubuntu | Fedora |
 |---|---|---|---|
 | OCR engine + languages | `tesseract tesseract-data-eng tesseract-data-ita` | `tesseract-ocr tesseract-ocr-eng tesseract-ocr-ita` | `tesseract tesseract-langpack-eng tesseract-langpack-ita` |
-| Screen capture (KDE) | `spectacle` | `kde-spectacle` | `spectacle` |
-| Screen capture (wlroots: Sway, Hyprland…) | `grim slurp` | `grim slurp` | `grim slurp` |
 
 On Debian/Ubuntu and Fedora the OCR engine is installed by default as a recommended package.
 Install additional Tesseract language packs for other languages.
+
+The screen region is chosen on the app's own overlay: no screenshot program has to be installed.
+When `Alt + R` is pressed every monitor is photographed and shown dimmed, as it was at that
+moment (open menus included); drag a rectangle over it, or cancel with `Esc` or the right mouse
+button. It works on **Wayland with KDE Plasma** (KWin takes the photographs) and with **wlroots
+compositors** such as Sway and Hyprland (`wlr-screencopy`). With the KDE screen magnifier (the
+Zoom effect) on, the overlay shows the screen as it is and the magnifier keeps following the
+mouse over it. GNOME offers neither way: there the shortcut says that it is not available.
+
 ### Optional: reading under the pointer (`Alt + E`)
 
 On Linux it works on **KDE Plasma 6 on Wayland**: KWin tells the app where the pointer is (a
-short script loaded over D-Bus for each reading) and Spectacle photographs the monitor, so it
-needs `spectacle` and Tesseract, as above. Other desktops (GNOME, Sway, Hyprland) give no way to
-know where the pointer is: there the shortcut says that it is not available.
+short script loaded over D-Bus for each reading) and photographs the window under it, which
+comes out whole even while the screen magnifier (the Zoom effect) shows only a part of it: a
+paragraph cut by the magnifier is read to its end. Where there is no window under the pointer,
+its screen is photographed. It needs Tesseract, as above. Other desktops (GNOME, Sway, Hyprland)
+give no way to know where the pointer
+is: there the shortcut says that it is not available.
 
 Without Tesseract, `Alt + R` tells you aloud (in your default voice language) that it needs to be installed, and the OCR tab of the settings says so too.
 

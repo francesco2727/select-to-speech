@@ -21,3 +21,11 @@ def _isolated_user_dirs(tmp_path_factory, monkeypatch):
     programs = tmp_path_factory.mktemp("programs")
     for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "ProgramData"):
         monkeypatch.setenv(var, str(programs))
+
+
+@pytest.fixture(autouse=True)
+def _no_wayland_session(monkeypatch):
+    """Keep tests away from the compositor of the machine they run on: without
+    ``WAYLAND_DISPLAY`` nothing connects to it or shows a selection overlay. A test
+    that needs a session sets the variable itself."""
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
