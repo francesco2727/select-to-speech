@@ -49,6 +49,7 @@ $nuitkaFlags = @(
     '--include-package=psutil'
     '--include-package=PIL'
     '--include-package=espeakng_loader'
+    '--include-package=num2words'
     '--include-package-data=emoji'
     '--include-package-data=espeakng_loader'
     '--include-package-data=select_to_speech'

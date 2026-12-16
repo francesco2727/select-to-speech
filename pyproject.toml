@@ -35,6 +35,7 @@ dependencies = [
     "sherpa-onnx>=2.0.4,<3.0.0",
     "sherpa-onnx-core>=2.0.4,<3.0.0",
     "espeakng-loader>=0.2.4",
+    "num2words>=0.5.14",
 ]
 
 [project.scripts]

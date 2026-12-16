@@ -396,4 +396,4 @@ Select-to-Speech is free software, released under the [GNU General Public Licens
 
 The voice models are not part of this repository and keep their own licenses: the Kokoro models are released under Apache-2.0, each Piper voice has the license stated in its model card (see the [Piper voices](https://huggingface.co/rhasspy/piper-voices) catalog), and the Supertonic 3 model is released under the [OpenRAIL-M license](https://huggingface.co/Supertone/supertonic-3), which sets conditions on how the voices may be used.
 
-Text is turned into phonemes for Kokoro and Piper by [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0-or-later), shipped with the app.
+Text is turned into phonemes for Kokoro and Piper by [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0-or-later), shipped with the app. Numbers are written out in words for Supertonic by [num2words](https://github.com/savoirfairelinux/num2words) (LGPL-2.1).
