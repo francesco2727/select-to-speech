@@ -120,6 +120,10 @@ gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" &>/dev/null || tr
 # The desktop file is named after the GUI binary for Wayland taskbar matching.
 sed "s|/usr/bin/|$BIN_DIR/|g" "$INSTALL_DIR/packaging/select-to-speech-gui.desktop" > "$APPS_DIR/select-to-speech-gui.desktop"
 sed "s|/usr/bin/|$BIN_DIR/|g" "$INSTALL_DIR/packaging/select-to-speech-autostart.desktop" > "$AUTOSTART_DIR/select-to-speech.desktop"
+# packaging/select-to-speech-daemon.desktop is not installed here. It asks KWin for
+# its screenshot interface on behalf of the program in Exec, and here that program
+# is the Python interpreter shared by every uv environment: listing it would let any
+# Python program photograph the screen. KWin 6.8 answers without the entry anyway.
 update-desktop-database "$APPS_DIR" &>/dev/null || true
 if command -v kbuildsycoca6 >/dev/null 2>&1; then
     kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
