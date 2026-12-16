@@ -371,6 +371,77 @@ def test_kokoro_stops_between_sentences(fake_espeak):
     assert len(calls) == 1
 
 
+def _speaking_engine(audio, sentences_audio):
+    """A Kokoro engine whose fake model returns the given audio for each sentence."""
+    from select_to_speech.config import AudioConfig
+
+    engine, calls = _kokoro_engine_with_fake_tts({"it": "if_sara"}, language="it")
+    engine.audio_config = AudioConfig(**audio)
+    pending = list(sentences_audio)
+
+    def fake_generate(text, gen_config, callback=None):
+        calls.append(gen_config.speed)
+        callback(pending.pop(0), 1.0)
+
+    engine.tts.generate.side_effect = fake_generate
+    return engine, calls
+
+
+def _padded_tone(level, rate=24000):
+    t = np.arange(rate) / rate
+    tone = (level * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    return np.concatenate([np.zeros(rate // 2, np.float32), tone, np.zeros(rate, np.float32)])
+
+
+def test_sentence_silence_is_replaced_by_the_pause_of_the_settings():
+    engine, _calls = _speaking_engine(
+        {"sentence_pause": 0.5, "normalize_volume": False}, [_padded_tone(0.5)]
+    )
+    with patch.object(engine, "_init_tts", return_value=True):
+        ((audio, rate),) = list(engine.synthesize_stream("Una frase.", "it"))
+    # One second of speech, its own 1.5 s of silence cut, half a second of pause
+    assert len(audio) == pytest.approx(1.56 * rate, abs=0.02 * rate)
+    assert not audio[-rate // 2 + 10 :].any()
+
+
+def test_sentence_pause_shortens_with_the_speed():
+    engine, _calls = _speaking_engine(
+        {"sentence_pause": 0.6, "normalize_volume": False}, [_padded_tone(0.5)]
+    )
+    with patch.object(engine, "_init_tts", return_value=True):
+        ((audio, rate),) = list(engine.synthesize_stream("Una frase.", "it", speed=2.0))
+    assert not audio[-int(0.3 * rate) + 10 :].any()
+    assert audio[-int(0.4 * rate)] != 0 or audio[-int(0.4 * rate) + 1] != 0
+
+
+def test_voices_are_levelled_unless_turned_off():
+    from select_to_speech.audio_shaping import TARGET_RMS, speech_rms
+
+    engine, _calls = _speaking_engine({"normalize_volume": True}, [_padded_tone(0.6)])
+    with patch.object(engine, "_init_tts", return_value=True):
+        ((audio, rate),) = list(engine.synthesize_stream("Una frase.", "it"))
+    assert speech_rms(audio, rate) == pytest.approx(TARGET_RMS, rel=0.08)
+
+    engine, _calls = _speaking_engine({"normalize_volume": False}, [_padded_tone(0.6)])
+    with patch.object(engine, "_init_tts", return_value=True):
+        ((audio, rate),) = list(engine.synthesize_stream("Una frase.", "it"))
+    assert np.abs(audio).max() == pytest.approx(0.6, rel=0.01)
+
+
+def test_kokoro_is_asked_for_the_speed_that_gives_the_pace_wanted():
+    """Kokoro gives 1.82x when asked for 2: for 1.82x it is asked for 2, and for
+    3x it is asked for all it has and the audio is stretched."""
+    engine, calls = _speaking_engine({}, [_padded_tone(0.5), _padded_tone(0.5)])
+    with patch.object(engine, "_init_tts", return_value=True):
+        list(engine.synthesize_stream("Una frase.", "it", speed=1.82))
+        ((audio, rate),) = list(engine.synthesize_stream("Una frase.", "it", speed=3.0))
+    assert calls[0] == pytest.approx(2.0, abs=0.01)
+    assert calls[1] == pytest.approx(2.5)
+    # 1 s of speech at the model's 2.01x, stretched to 3x: 0.67 s, plus the pause
+    speech = len(audio) / rate - 0.25 / 3.0
+    assert speech == pytest.approx((1.0 + 0.06) * 2.01 / 3.0, abs=0.05)
+
+
 def test_missing_espeak_voice_is_an_error_not_silence(monkeypatch):
     from conftest import FakeEspeak
     from select_to_speech import phonemizer

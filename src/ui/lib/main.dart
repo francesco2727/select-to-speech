@@ -690,6 +690,14 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Tesseract is not installed. To read text from the screen (OCR), install Tesseract and the language packs you need. Run "select-to-speech --check" to see the install command.',
       'ducking': 'Audio Ducking',
       'ducking_desc': 'Lower background volume while reading',
+      'sentence_pause': 'Pause Between Sentences',
+      'bass': 'Bass',
+      'treble': 'Treble',
+      'normalize_volume': 'Even Voice Volume',
+      'normalize_volume_desc': 'Bring every voice to the same loudness',
+      'piper_expressiveness': 'Expressiveness',
+      'piper_expressiveness_desc':
+          'How much the voice and its rhythm vary. At 0 the reading is flat and always the same.',
       'hardware_threads': 'Inference Threads',
       'threads_auto': 'Auto ({count} threads)',
       'hardware_cpu_info': 'Detected CPU: {cpu}',
@@ -832,6 +840,14 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Tesseract non è installato. Per leggere il testo dallo schermo (OCR) installa Tesseract e i pacchetti lingua che ti servono. Esegui "select-to-speech --check" per vedere il comando di installazione.',
       'ducking': 'Ducking Audio',
       'ducking_desc': 'Abbassa il volume di sottofondo durante la lettura',
+      'sentence_pause': 'Pausa tra le Frasi',
+      'bass': 'Bassi',
+      'treble': 'Alti',
+      'normalize_volume': 'Volume Uniforme delle Voci',
+      'normalize_volume_desc': 'Porta tutte le voci allo stesso volume',
+      'piper_expressiveness': 'Espressività',
+      'piper_expressiveness_desc':
+          'Quanto variano la voce e il suo ritmo. A 0 la lettura è piatta e sempre uguale.',
       'hardware_threads': 'Thread di Calcolo',
       'threads_auto': 'Automatico ({count} thread)',
       'hardware_cpu_info': 'Processore Rilevato: {cpu}',
@@ -974,6 +990,14 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Tesseract no está instalado. Para leer texto de la pantalla (OCR), instala Tesseract y los paquetes de idioma que necesites. Ejecuta "select-to-speech --check" para ver el comando de instalación.',
       'ducking': 'Atenuación de Audio',
       'ducking_desc': 'Bajar el volumen de fondo durante la lectura',
+      'sentence_pause': 'Pausa entre Frases',
+      'bass': 'Graves',
+      'treble': 'Agudos',
+      'normalize_volume': 'Volumen Uniforme de las Voces',
+      'normalize_volume_desc': 'Lleva todas las voces al mismo volumen',
+      'piper_expressiveness': 'Expresividad',
+      'piper_expressiveness_desc':
+          'Cuánto varían la voz y su ritmo. En 0 la lectura es plana y siempre igual.',
       'hardware_threads': 'Hilos de Inferencia',
       'threads_auto': 'Automático ({count} hilos)',
       'hardware_cpu_info': 'CPU Detectada: {cpu}',
@@ -1117,6 +1141,14 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Tesseract n\'est pas installé. Pour lire le texte à l\'écran (OCR), installez Tesseract et les paquets de langue nécessaires. Exécutez « select-to-speech --check » pour voir la commande d\'installation.',
       'ducking': 'Atténuation Audio',
       'ducking_desc': 'Baisser le volume d\'arrière-plan pendant la lecture',
+      'sentence_pause': 'Pause entre les Phrases',
+      'bass': 'Graves',
+      'treble': 'Aigus',
+      'normalize_volume': 'Volume Uniforme des Voix',
+      'normalize_volume_desc': 'Amène toutes les voix au même volume',
+      'piper_expressiveness': 'Expressivité',
+      'piper_expressiveness_desc':
+          'À quel point la voix et son rythme varient. À 0 la lecture est plate et toujours identique.',
       'hardware_threads': 'Threads d\'Inférence',
       'threads_auto': 'Automatique ({count} threads)',
       'hardware_cpu_info': 'Processeur Détecté : {cpu}',
@@ -2746,6 +2778,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           t('piper_precision_desc'),
           style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
+        const SizedBox(height: 20),
+        _buildSlider(
+          label: t('piper_expressiveness'),
+          section: 'voice',
+          keyName: 'piper_expressiveness',
+          min: 0.0,
+          max: 2.0,
+        ),
+        Text(
+          t('piper_expressiveness_desc'),
+          style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
       ],
     );
   }
@@ -2986,7 +3030,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               section: 'audio',
               keyName: 'speed',
               min: 0.5,
-              max: 2.0,
+              max: 3.0,
             ),
             _buildSlider(
               label: t('pitch'),
@@ -3001,6 +3045,44 @@ class _SettingsScreenState extends State<SettingsScreen>
               keyName: 'volume',
               min: 0.0,
               max: 2.0,
+            ),
+            _buildSlider(
+              label: t('sentence_pause'),
+              section: 'audio',
+              keyName: 'sentence_pause',
+              min: 0.0,
+              max: 2.0,
+              defaultValue: 0.25,
+              divisions: 40,
+              format: (v) => '${v.toStringAsFixed(2)} s',
+            ),
+            _buildSlider(
+              label: t('bass'),
+              section: 'audio',
+              keyName: 'bass',
+              min: -12.0,
+              max: 12.0,
+              defaultValue: 0.0,
+              divisions: 24,
+              format: _formatDecibels,
+            ),
+            _buildSlider(
+              label: t('treble'),
+              section: 'audio',
+              keyName: 'treble',
+              min: -12.0,
+              max: 12.0,
+              defaultValue: 0.0,
+              divisions: 24,
+              format: _formatDecibels,
+            ),
+            const Divider(),
+            _buildM3SwitchTile(
+              title: t('normalize_volume'),
+              subtitle: t('normalize_volume_desc'),
+              value: config!['audio']['normalize_volume'] ?? true,
+              onChanged: (val) =>
+                  _updateNestedConfig('audio', 'normalize_volume', val),
             ),
             const Divider(),
             _buildM3SwitchTile(
@@ -3599,17 +3681,26 @@ class _SettingsScreenState extends State<SettingsScreen>
     });
   }
 
+  String _formatDecibels(double v) =>
+      '${v > 0 ? '+' : ''}${v.toStringAsFixed(0)} dB';
+
   Widget _buildSlider({
     required String label,
     required String section,
     required String keyName,
     required double min,
     required double max,
+    double defaultValue = 1.0,
+    int? divisions,
+    String Function(double)? format,
   }) {
     final cs = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final double val = (config![section][keyName] as num).toDouble();
-    final bool isDefault = (val - 1.0).abs() < 0.01;
+    final double val = ((config![section][keyName] ?? defaultValue) as num)
+        .toDouble()
+        .clamp(min, max);
+    final bool isDefault = (val - defaultValue).abs() < 0.01;
+    final show = format ?? (double v) => '${v.toStringAsFixed(2)}x';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
@@ -3630,8 +3721,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               if (!isDefault)
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: '1.00x',
-                  onPressed: () => _updateNestedConfig(section, keyName, 1.0),
+                  tooltip: show(defaultValue),
+                  onPressed: () =>
+                      _updateNestedConfig(section, keyName, defaultValue),
                   icon: Icon(Icons.restart_alt_rounded,
                       size: 18, color: cs.onSurfaceVariant),
                 ),
@@ -3644,7 +3736,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '${val.toStringAsFixed(2)}x',
+                  show(val),
                   style: textTheme.labelMedium?.copyWith(
                     color: cs.onPrimaryContainer,
                     fontWeight: FontWeight.bold,
@@ -3655,15 +3747,16 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           Semantics(
             label: '$label Slider',
-            value: val.toStringAsFixed(2),
+            value: show(val),
             child: Slider(
               value: val,
               min: min,
               max: max,
-              divisions: ((max - min) * 10).toInt(),
-              label: '${val.toStringAsFixed(2)}x',
-              onChanged: (newVal) =>
-                  _updateNestedConfig(section, keyName, newVal),
+              divisions: divisions ?? ((max - min) * 10).round(),
+              label: show(val),
+              // Rounded: a slider position is not an exact decimal
+              onChanged: (newVal) => _updateNestedConfig(
+                  section, keyName, (newVal * 100).round() / 100),
             ),
           ),
         ],

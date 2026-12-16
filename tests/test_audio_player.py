@@ -233,6 +233,33 @@ class TestAudioPlayerPlayback:
         mock_stream.stop_stream.assert_called_once()
         mock_stream.close.assert_called_once()
 
+    def test_tone_board_holds_only_the_effects_asked_for(self):
+        from pedalboard import HighShelfFilter, LowShelfFilter, PitchShift
+
+        assert AudioPlayer._tone_board(1.0, 0.0, 0.0) is None
+        board = AudioPlayer._tone_board(1.2, 0.0, -3.0)
+        assert [type(effect) for effect in board] == [PitchShift, HighShelfFilter]
+        assert board[1].gain_db == pytest.approx(-3.0)
+        (bass,) = AudioPlayer._tone_board(1.0, 6.0, 0.0)
+        assert isinstance(bass, LowShelfFilter) and bass.gain_db == pytest.approx(6.0)
+
+    @pytest.mark.parametrize("bass, treble", [(9.0, 0.0), (0.0, 9.0)])
+    def test_tone_changes_the_part_of_the_spectrum_it_names(self, bass, treble):
+        import numpy as np
+
+        rate = 24000
+        t = np.arange(rate) / rate
+        low = (0.1 * np.sin(2 * np.pi * 80 * t)).astype(np.float32)
+        high = (0.1 * np.sin(2 * np.pi * 8000 * t)).astype(np.float32)
+        board = AudioPlayer._tone_board(1.0, bass, treble)
+
+        def level(x):
+            return float(np.sqrt(np.mean(board(x, sample_rate=rate, reset=True)[2000:] ** 2)))
+
+        raised, kept = (low, high) if bass else (high, low)
+        assert level(raised) > 2.0 * 0.0707  # +9 dB is 2.8 times
+        assert level(kept) == pytest.approx(0.0707, rel=0.1)
+
     @pytest.mark.parametrize(
         "sample_rate", [24000, 16000, 22050]
     )  # Kokoro, Piper x_low, Piper medium

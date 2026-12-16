@@ -108,6 +108,7 @@ class SelectToSpeechApp:
         self._notifier = None
         self.tts_engine = get_tts_engine(self.config.voice)
         self.tts_engine.download_notice = self._notify_download
+        self.tts_engine.audio_config = self.config.audio
         self.audio_player = AudioPlayer(self.config.audio.device_id)
         self.audio_player.ducker.enabled = self.config.audio.ducking
         self.ocr_engine = OcrEngine()
@@ -218,6 +219,7 @@ class SelectToSpeechApp:
             ).start()
         else:
             self.tts_engine.update_config(config.voice)
+        self.tts_engine.audio_config = config.audio
         threads = getattr(config.voice, "num_threads", 0) or 2
         provider = getattr(config.voice, "provider", "cpu") or "cpu"
         self.punctuation_engine.update_config(num_threads=threads, provider=provider)
@@ -793,7 +795,10 @@ class SelectToSpeechApp:
         ).start()
 
         success = self.audio_player.play_stream(
-            audio_queue, pitch=self.config.audio.pitch
+            audio_queue,
+            pitch=self.config.audio.pitch,
+            bass=self.config.audio.bass,
+            treble=self.config.audio.treble,
         )
 
         if error_holder[0] is not None:

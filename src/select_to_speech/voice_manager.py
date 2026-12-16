@@ -543,6 +543,31 @@ def is_piper_installed(key: str, precision: str = DEFAULT_PIPER_PRECISION) -> bo
     )
 
 
+# sherpa-onnx's defaults, for a voice whose config does not say
+PIPER_NOISE_SCALE = 0.667
+PIPER_NOISE_W = 0.8
+
+
+def piper_inference_scales(model_file: Path) -> tuple[float, float]:
+    """``(noise_scale, noise_w)`` a Piper voice was published with.
+
+    They set how much the voice (first) and its rhythm (second) vary; each voice
+    has its own in ``.onnx.json``.
+    """
+    for config_file in sorted(model_file.parent.glob("*.onnx.json")):
+        try:
+            inference = json.loads(config_file.read_text(encoding="utf-8")).get(
+                "inference"
+            )
+            return (
+                float(inference.get("noise_scale", PIPER_NOISE_SCALE)),
+                float(inference.get("noise_w", PIPER_NOISE_W)),
+            )
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+    return PIPER_NOISE_SCALE, PIPER_NOISE_W
+
+
 def piper_espeak_voice(key: str, model_file: Path) -> Optional[str]:
     """espeak-ng voice that phonemizes a Piper voice, or None if the model takes text.
 

@@ -359,7 +359,7 @@ If the file does not exist, defaults are used. You can edit it manually or use t
 | Section | Description |
 |---|---|
 | `voice` | TTS engine (`kokoro`, `piper` or `supertonic`), default language (on Linux, the language of the session when the voices speak it, else English), per-language voice mapping (`language_models` for Kokoro, `piper_language_models` for Piper, `supertonic_language_models` for Supertonic), Piper model precision (`piper_precision`) and Supertonic quality (`supertonic_steps`) |
-| `audio` | Output device, playback speed, pitch, and volume |
+| `audio` | Output device, speed (0.5–3×, the same pace with every engine), pitch, volume, even volume of the voices, pause between sentences, bass and treble |
 | `keyboard` | Modifier and keys of the shortcuts (`modifier_key`, and per action `trigger_modifier`, `ocr_modifier`, …) |
 | `debug` | Set to `true` to enable verbose logging |
 | `gui_language` | Language for the settings GUI (`auto` follows the system locale) |

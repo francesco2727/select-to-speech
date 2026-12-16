@@ -12,7 +12,15 @@ from typing import Callable, Iterable, Iterator, Optional, Tuple, Union
 import emoji
 import numpy as np
 
-from .config import VoiceConfig, get_data_dir
+from .audio_shaping import (
+    SpeedResponse,
+    VolumeLeveler,
+    apply_volume,
+    time_stretch,
+    trim_silence,
+    with_pause,
+)
+from .config import AudioConfig, VoiceConfig, get_data_dir
 from .phonemizer import shared_phonemizer, split_sentences
 from .voice_manager import (
     DEFAULT_PIPER_PRECISION,
@@ -31,6 +39,7 @@ from .voice_manager import (
     load_piper_catalog,
     parse_voice_ref,
     piper_espeak_voice,
+    piper_inference_scales,
     piper_model_dir,
     piper_model_file,
     resolve_piper_precision,
@@ -374,6 +383,15 @@ class BaseTTSEngine(ABC):
         # Told when a reading has to download its voice first, and when that fails:
         # ``download_notice(model_name, failed)``. Set by the app (a notification).
         self.download_notice: Optional[Callable[[str, bool], None]] = None
+        # The audio settings that shape each sentence (pause, loudness). Set by
+        # the app, and again when the configuration changes.
+        self.audio_config: Optional[AudioConfig] = None
+
+    def _audio_setting(self, name: str):
+        """An audio setting, or its default while the app has given none."""
+        if self.audio_config is not None:
+            return getattr(self.audio_config, name)
+        return AudioConfig.model_fields[name].default
 
     def _announce_download(self, name: str, failed: bool) -> None:
         if self.download_notice is None:
@@ -595,9 +613,14 @@ class _SherpaEngine(BaseTTSEngine):
     :meth:`_generation_units`, which turns the text into what the model is given.
     """
 
+    # How the model follows the speed asked of it: (asked, obtained), measured on
+    # the same Italian and English sentences. Subclasses give their own.
+    SPEED = SpeedResponse([(0.5, 0.5), (3.0, 3.0)])
+
     def __init__(self, voice_config: VoiceConfig):
         super().__init__(voice_config)
         self._lock = threading.Lock()
+        self._leveler = VolumeLeveler()
 
     def _get_effective_threads(self) -> int:
         """Resolve effective number of inference threads (0 = auto-detect)."""
@@ -627,10 +650,6 @@ class _SherpaEngine(BaseTTSEngine):
         """
         return (("text", sentence) for sentence in split_sentences(text))
 
-    def _trim_samples(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
-        """The audio of one unit, as it goes to the player (engines may cut silence)."""
-        return samples
-
     @staticmethod
     def _generate_unit(tts, gen_config, kind: str, unit: str, callback=None):
         if kind == "phonemes":
@@ -659,11 +678,16 @@ class _SherpaEngine(BaseTTSEngine):
         if not text or not text.strip():
             return
 
-        prepared = self._prepare_generation(language, phoneme_lang, speed)
+        # The models do not follow a speed alike: ask each for what gives the
+        # pace wanted, and stretch the audio for what the model cannot reach
+        model_speed, stretch = self.SPEED.plan(speed)
+        prepared = self._prepare_generation(language, phoneme_lang, model_speed)
         if prepared is None:
             return
-        tts, gen_config, _desc = prepared
+        tts, gen_config, voice_key = prepared
         sample_rate = tts.sample_rate
+        level_volume = bool(self._audio_setting("normalize_volume"))
+        pause = float(self._audio_setting("sentence_pause")) / max(speed, 0.1)
 
         # Queue to pass raw float32 audio chunks produced by Sherpa C++ callback to this generator
         audio_chunk_queue: queue.Queue[Optional[Tuple[np.ndarray, int]]] = queue.Queue(
@@ -676,13 +700,14 @@ class _SherpaEngine(BaseTTSEngine):
                 return 0  # Stop C++ generation immediately
 
             if len(samples) > 0:
-                s = self._trim_samples(
-                    np.asarray(samples, dtype=np.float32), sample_rate
-                )
-                if volume != 1.0:
-                    s = np.clip(s * volume, -1.0, 1.0)
-                else:
-                    s = s.copy()
+                # One call is one sentence: its own silence is replaced by the
+                # pause of the settings, the same with every engine
+                s = trim_silence(np.array(samples, dtype=np.float32), sample_rate)
+                s = time_stretch(s, sample_rate, stretch)
+                gain = volume
+                if level_volume:
+                    gain *= self._leveler.gain(voice_key, s, sample_rate)
+                s = with_pause(apply_volume(s, gain), sample_rate, pause)
                 audio_chunk_queue.put((s, sample_rate))
 
             return 0 if (stop_event is not None and stop_event.is_set()) else 1
@@ -767,6 +792,12 @@ class _SherpaEngine(BaseTTSEngine):
 
 class KokoroEngine(_SherpaEngine):
     """Text-to-Speech engine wrapper for Kokoro using Sherpa-ONNX."""
+
+    # Kokoro follows up to about twice its pace and no further
+    SPEED = SpeedResponse(
+        [(0.4, 0.382), (0.5, 0.484), (0.6, 0.591), (0.75, 0.722), (1.0, 1.0),
+         (1.25, 1.184), (1.5, 1.56), (2.0, 1.82), (2.5, 2.01)]
+    )  # fmt: skip
 
     def __init__(self, voice_config: VoiceConfig):
         super().__init__(voice_config)
@@ -952,6 +983,12 @@ class PiperEngine(_SherpaEngine):
 
     MAX_LOADED_VOICES = 3
 
+    # Piper answers a speed weakly: asked for 2, it speaks 1.5 times faster
+    SPEED = SpeedResponse(
+        [(0.4, 0.498), (0.5, 0.598), (0.6, 0.694), (0.75, 0.828), (1.0, 1.0),
+         (1.25, 1.128), (1.5, 1.305), (2.0, 1.491), (2.5, 1.615), (3.0, 1.79)]
+    )  # fmt: skip
+
     def __init__(self, voice_config: VoiceConfig):
         super().__init__(voice_config)
         self._models: OrderedDict[tuple[str, str], object] = OrderedDict()
@@ -976,10 +1013,13 @@ class PiperEngine(_SherpaEngine):
                 != getattr(voice_config, "provider", "cpu")
                 or getattr(old, "piper_precision", None)
                 != getattr(voice_config, "piper_precision", None)
+                or getattr(old, "piper_expressiveness", 1.0)
+                != getattr(voice_config, "piper_expressiveness", 1.0)
             )
             if changed:
                 logger.info(
-                    "Piper threads/provider/precision changed — unloading cached voices."
+                    "Piper threads/provider/precision/expressiveness changed — "
+                    "unloading cached voices."
                 )
                 self._models.clear()
 
@@ -1029,10 +1069,16 @@ class PiperEngine(_SherpaEngine):
         logger.info(
             f"Initializing Sherpa-ONNX Piper voice {key} ({precision}, {threads} threads, provider='{provider}')..."
         )
+        # How much the voice and its rhythm vary: the values the voice was
+        # published with, scaled by the setting
+        expressiveness = float(getattr(self.voice_config, "piper_expressiveness", 1.0))
+        noise_scale, noise_w = piper_inference_scales(model_file)
         vits_config = sherpa_onnx.OfflineTtsVitsModelConfig(
             model=str(model_file),
             lexicon="",
             tokens=str(model_dir / "tokens.txt"),
+            noise_scale=noise_scale * expressiveness,
+            noise_scale_w=noise_w * expressiveness,
         )
         model_config = sherpa_onnx.OfflineTtsModelConfig(
             vits=vits_config,
@@ -1109,29 +1155,25 @@ class SupertonicEngine(_SherpaEngine):
     """Supertonic through Sherpa-ONNX: one model, ten voices, every language.
 
     The model reads the characters of the text (no phonemes) and is told the
-    language; it is given one sentence at a time, see ``_generation_units``.
+    language; it is given one sentence at a time, see ``_generation_units``. It
+    surrounds every generation with about half a second of silence on each side,
+    which the shared sentence shaping cuts.
     """
 
     model_id = SUPERTONIC_MODEL_ID
 
-    # Silence kept before and after a sentence (seconds). The model surrounds every
-    # generation with about half a second of silence on each side: spoken a
-    # sentence at a time, the text would have a pause of over a second at each stop.
-    LEAD_SILENCE = 0.05
-    TRAIL_SILENCE = 0.25
-    SILENCE_LEVEL = 0.01
+    # At its own speed 1 the model reads slower than Kokoro and Piper (in Italian
+    # by a fifth): the app's speed 1 asks it for 1.15. It follows a speed up to
+    # 1.5; asked for more, its speech shortens out of proportion.
+    SPEED = SpeedResponse(
+        [(0.5, 0.474), (0.6, 0.573), (0.75, 0.716), (1.0, 1.0), (1.25, 1.274),
+         (1.5, 1.53)],
+        base=1.15,
+    )  # fmt: skip
 
     def __init__(self, voice_config: VoiceConfig):
         super().__init__(voice_config)
         self.tts = None
-
-    def _trim_samples(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
-        loud = np.flatnonzero(np.abs(samples) > self.SILENCE_LEVEL)
-        if loud.size == 0:
-            return samples
-        start = max(0, int(loud[0]) - int(self.LEAD_SILENCE * sample_rate))
-        end = min(len(samples), int(loud[-1]) + 1 + int(self.TRAIL_SILENCE * sample_rate))
-        return samples[start:end]
 
     def update_config(self, voice_config: VoiceConfig) -> None:
         with self._lock:

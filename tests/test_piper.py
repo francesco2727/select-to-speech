@@ -372,6 +372,37 @@ def test_piper_gives_the_model_phonemes_of_the_voice_language(home, fake_espeak)
     assert "data_dir" not in fake_sherpa.OfflineTtsVitsModelConfig.call_args.kwargs
 
 
+def test_piper_voice_scales_follow_the_voice_and_the_expressiveness(home):
+    """Each voice is published with its own variation of voice and rhythm; the
+    setting scales them, and changing it reloads the voices."""
+    from select_to_speech.tts_engine import PiperEngine
+
+    key = "it_IT-paola-medium"
+    model_dir = _install_fake_piper(home, key)
+    model_file = vm.piper_model_file(model_dir)
+    assert vm.piper_inference_scales(model_file) == (0.667, 0.8)  # none stated
+    _write_piper_config(
+        model_dir, espeak={"voice": "it"}, inference={"noise_scale": 0.8, "noise_w": 0.4}
+    )
+    assert vm.piper_inference_scales(model_file) == (0.8, 0.4)
+
+    fake_sherpa = MagicMock()
+    fake_sherpa.__version__ = "2.0.4"
+    engine = PiperEngine(_piper_config(piper_expressiveness=0.5))
+    with patch(
+        "select_to_speech.tts_engine._import_sherpa_onnx", return_value=fake_sherpa
+    ):
+        engine._load_voice(key, "int8")
+    kwargs = fake_sherpa.OfflineTtsVitsModelConfig.call_args.kwargs
+    assert kwargs["noise_scale"] == pytest.approx(0.4)
+    assert kwargs["noise_scale_w"] == pytest.approx(0.2)
+
+    engine.update_config(_piper_config(piper_expressiveness=0.5, language="en"))
+    assert engine._models
+    engine.update_config(_piper_config(piper_expressiveness=1.5))
+    assert not engine._models
+
+
 def test_symbols_untouched_for_language_without_word_table():
     from select_to_speech.tts_engine import PiperEngine
 

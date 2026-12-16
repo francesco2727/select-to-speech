@@ -72,9 +72,25 @@ class AudioConfig(BaseModel):
     device_id: Optional[int] = Field(
         None, description="Audio device ID (None for default)"
     )
-    speed: float = Field(1.0, ge=0.5, le=2.0, description="Speech speed multiplier")
+    speed: float = Field(
+        1.0,
+        ge=0.5,
+        le=3.0,
+        description="Speech speed multiplier (the same pace with every engine)",
+    )
     pitch: float = Field(1.0, ge=0.5, le=2.0, description="Speech pitch multiplier")
     volume: float = Field(1.0, ge=0.0, le=2.0, description="Audio volume multiplier")
+    normalize_volume: bool = Field(
+        True, description="Bring every voice to the same loudness"
+    )
+    sentence_pause: float = Field(
+        0.25,
+        ge=0.0,
+        le=2.0,
+        description="Pause after each sentence, in seconds at speed 1",
+    )
+    bass: float = Field(0.0, ge=-12.0, le=12.0, description="Low tones, in dB")
+    treble: float = Field(0.0, ge=-12.0, le=12.0, description="High tones, in dB")
     sound_feedback: bool = Field(True, description="Enable audio earcon feedback tones")
     ducking: bool = Field(True, description="Lower background audio while playing")
 
@@ -128,6 +144,13 @@ class VoiceConfig(BaseModel):
     )
     piper_precision: Literal["int8", "fp16", "fp32"] = Field(
         "int8", description="Piper model precision to download and load"
+    )
+    piper_expressiveness: float = Field(
+        1.0,
+        ge=0.0,
+        le=2.0,
+        description="Piper: how much the voice and its rhythm vary (1: as the voice "
+        "was published, 0: flat and always the same)",
     )
     num_threads: int = Field(
         0,

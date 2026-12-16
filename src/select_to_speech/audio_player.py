@@ -13,7 +13,14 @@ from typing import Optional
 import pyaudio
 import wave
 import numpy as np
-from pedalboard import Pedalboard, PitchShift
+from pedalboard import HighShelfFilter, LowShelfFilter, Pedalboard, PitchShift
+
+from .audio_shaping import soft_limit
+
+# Where the "bass" and "treble" settings act: below the body of a voice, and
+# above it where consonants are (clarity)
+BASS_SHELF_HZ = 200.0
+TREBLE_SHELF_HZ = 3500.0
 
 try:
     import pulsectl
@@ -379,20 +386,42 @@ class AudioPlayer:
         self._pause_event.set()
         logger.info("Playback resumed")
 
-    def play_stream(self, audio_generator_queue, pitch: float = 1.0) -> bool:
+    @staticmethod
+    def _tone_board(pitch: float, bass: float, treble: float) -> Optional[Pedalboard]:
+        """The effects for a reading (pitch, low and high tones), or None for none."""
+        effects = []
+        if pitch != 1.0:
+            effects.append(PitchShift(semitones=12 * math.log2(pitch)))
+        if bass != 0.0:
+            effects.append(
+                LowShelfFilter(cutoff_frequency_hz=BASS_SHELF_HZ, gain_db=bass)
+            )
+        if treble != 0.0:
+            effects.append(
+                HighShelfFilter(cutoff_frequency_hz=TREBLE_SHELF_HZ, gain_db=treble)
+            )
+        return Pedalboard(effects) if effects else None
+
+    def play_stream(
+        self,
+        audio_generator_queue,
+        pitch: float = 1.0,
+        bass: float = 0.0,
+        treble: float = 0.0,
+    ) -> bool:
         with self._play_lock:
             self.is_playing = True
             self._stop_requested = False
             self.ducker.start_ducking()
             stream_opened = False
             board: Optional[Pedalboard] = None
-            if pitch != 1.0:
-                try:
-                    board = Pedalboard([PitchShift(semitones=12 * math.log2(pitch))])
-                except Exception as e:
-                    logger.error(
-                        f"Failed to initialize pitch shift board: {e}", exc_info=True
-                    )
+            try:
+                board = self._tone_board(pitch, bass, treble)
+            except Exception as e:
+                logger.error(
+                    f"Failed to initialize the pitch and tone effects: {e}",
+                    exc_info=True,
+                )
 
             try:
                 while not self._stop_requested:
@@ -428,8 +457,9 @@ class AudioPlayer:
                                 logger.error(
                                     f"Failed to apply pitch shift: {e}", exc_info=True
                                 )
+                        # The effects can raise the level: peaks are rounded, not cut
                         frames = (
-                            (np.clip(audio_float, -1.0, 1.0) * 32767.0)
+                            (soft_limit(audio_float) * 32767.0)
                             .astype(np.int16)
                             .tobytes()
                         )
