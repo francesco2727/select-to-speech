@@ -2,6 +2,7 @@
 
 import os
 import struct
+import sys
 from collections import deque
 
 import pytest
@@ -141,6 +142,7 @@ def test_descriptors_of_events_nobody_listens_to_are_closed():
         os.fstat(read_fd)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Wayland sockets are Linux paths")
 def test_no_socket_outside_a_wayland_session(monkeypatch):
     assert socket_path() is None
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")

@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from select_to_speech.desktop_notify import DesktopNotifier, download_texts
 
 
@@ -22,6 +24,7 @@ class FakeBus:
 
 
 def test_notify_sends_a_notification_and_replaces_it_next_time():
+    pytest.importorskip("jeepney")  # a Linux-only dependency
     buses = [FakeBus(reply_id=7), FakeBus(reply_id=7)]
     notifier = DesktopNotifier(bus_factory=lambda: buses.pop(0) if buses else None)
     first, second = buses
@@ -45,6 +48,7 @@ def test_notify_without_a_session_bus_does_nothing():
 
 
 def test_a_refused_notification_is_not_remembered():
+    pytest.importorskip("jeepney")  # a Linux-only dependency
     bus = FakeBus(error=True)
     notifier = DesktopNotifier(bus_factory=lambda: bus)
     notifier.notify("Title", "Body")

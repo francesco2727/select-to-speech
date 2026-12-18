@@ -268,6 +268,7 @@ def test_jeepney_bus_enters_the_router_context(monkeypatch):
     """open_dbus_router is a context manager: the bus must use what it yields."""
     import contextlib
 
+    pytest.importorskip("jeepney")  # a Linux-only dependency
     from jeepney import MessageType
     from types import SimpleNamespace
 
