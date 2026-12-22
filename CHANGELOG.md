@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [v1.0.0] - 2026-12-22
 
 ### Added
 - **Supertonic Voices**: a third speech engine, [Supertonic 3](https://github.com/supertone-inc/supertonic), next to Kokoro and Piper in **Settings → Voice**. One model of about 129 MB reads 31 languages (Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian, Vietnamese) with the same ten voices, five female and five male, so one voice can read every language. On a desktop CPU it synthesizes about twice as fast as Kokoro, and the first sentence starts in under half a second. The audio is 44.1 kHz.
