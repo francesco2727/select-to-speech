@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -14,6 +15,18 @@ import 'language_names.dart';
 final ValueNotifier<ThemeMode> themeModeNotifier =
     ValueNotifier(ThemeMode.system);
 final ValueNotifier<Color?> systemAccentColorNotifier = ValueNotifier(null);
+
+/// Language of the interface (the "GUI language" setting): it also picks the
+/// texts that Material gives screen readers ("Tab 1 of 5", "Menu", ...).
+final ValueNotifier<Locale?> localeNotifier = ValueNotifier(null);
+
+/// The languages the interface is translated into.
+const List<Locale> kSupportedLocales = [
+  Locale('en'),
+  Locale('it'),
+  Locale('es'),
+  Locale('fr'),
+];
 
 const Color kDefaultSeedColor = Color(0xFF7B61FF);
 
@@ -471,15 +484,22 @@ class SelectToSpeechApp extends StatelessWidget {
             return ValueListenableBuilder<ThemeMode>(
               valueListenable: themeModeNotifier,
               builder: (context, currentThemeMode, _) {
-                return MaterialApp(
-                  title: 'Select to Speech',
-                  debugShowCheckedModeBanner: false,
-                  themeMode: currentThemeMode,
-                  themeAnimationDuration: const Duration(milliseconds: 350),
-                  themeAnimationCurve: Curves.easeOutCubic,
-                  theme: _buildMaterial3Theme(lightScheme),
-                  darkTheme: _buildMaterial3Theme(darkScheme),
-                  home: const SettingsScreen(),
+                return ValueListenableBuilder<Locale?>(
+                  valueListenable: localeNotifier,
+                  builder: (context, locale, _) => MaterialApp(
+                    title: 'Select to Speech',
+                    debugShowCheckedModeBanner: false,
+                    locale: locale,
+                    supportedLocales: kSupportedLocales,
+                    localizationsDelegates:
+                        GlobalMaterialLocalizations.delegates,
+                    themeMode: currentThemeMode,
+                    themeAnimationDuration: const Duration(milliseconds: 350),
+                    themeAnimationCurve: Curves.easeOutCubic,
+                    theme: _buildMaterial3Theme(lightScheme),
+                    darkTheme: _buildMaterial3Theme(darkScheme),
+                    home: const SettingsScreen(),
+                  ),
                 );
               },
             );
@@ -614,6 +634,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       'text_processing': 'Text Processing',
       'diagnostics': 'Diagnostics',
       'gui_language': 'GUI Language',
+      'reset_default': 'Reset to the default value ({value})',
+      'shortcut_change_hint': 'Activate, then press the new key combination',
       'enable_debug': 'Enable Debug Logging',
       'check_logs': 'Check logs at {path}',
       'save_success': 'Settings saved successfully!',
@@ -764,6 +786,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       'text_processing': 'Elaborazione del Testo',
       'diagnostics': 'Diagnostica',
       'gui_language': 'Lingua dell\'Interfaccia',
+      'reset_default': 'Ripristina il valore predefinito ({value})',
+      'shortcut_change_hint':
+          'Attiva e poi premi la nuova combinazione di tasti',
       'enable_debug': 'Abilita Log di Debug',
       'check_logs': 'Controlla i log in {path}',
       'save_success': 'Impostazioni salvate con successo!',
@@ -914,6 +939,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       'text_processing': 'Procesamiento de Texto',
       'diagnostics': 'Diagnóstico',
       'gui_language': 'Idioma de la Interfaz',
+      'reset_default': 'Restablecer el valor predeterminado ({value})',
+      'shortcut_change_hint': 'Actívalo y pulsa la nueva combinación de teclas',
       'enable_debug': 'Habilitar Registro de Depuración',
       'check_logs': 'Revisa los registros en {path}',
       'save_success': '¡Ajustes guardados con éxito!',
@@ -1064,6 +1091,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       'text_processing': 'Traitement du Texte',
       'diagnostics': 'Diagnostic',
       'gui_language': 'Langue de l\'Interface',
+      'reset_default': 'Rétablir la valeur par défaut ({value})',
+      'shortcut_change_hint':
+          'Activez, puis appuyez sur la nouvelle combinaison de touches',
       'enable_debug': 'Activer le Journal de Débogage',
       'check_logs': 'Vérifiez les journaux dans {path}',
       'save_success': 'Paramètres enregistrés avec succès !',
@@ -1695,6 +1725,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ['supertonic_language_models'] ??= <String, dynamic>{};
             config!['voice']['supertonic_steps'] ??= 5;
 
+            localeNotifier.value = Locale(getCurrentLanguageCode());
             final themeStr = config!['theme_mode'];
             if (themeStr == 'light') {
               themeModeNotifier.value = ThemeMode.light;
@@ -2132,29 +2163,38 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: Padding(
         padding: const EdgeInsets.only(bottom: 20.0),
         child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 26, color: cs.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: cs.onSurface,
+          // Every text of the card is a node of its own: without this they
+          // would all be joined into the card's node, read as one long label.
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(icon, size: 26, color: cs.primary),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            style: textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                ...children,
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  ...children,
+                ],
+              ),
             ),
           ),
         ),
@@ -2173,6 +2213,36 @@ class _SettingsScreenState extends State<SettingsScreen>
           color: cs.onSurfaceVariant,
           fontWeight: FontWeight.w600,
         ),
+      ),
+    );
+  }
+
+  /// A field label above its control. The label is the control's accessible
+  /// name, so a screen reader says "label, value" on the control instead of
+  /// reading the label as a separate line.
+  Widget _labeledField(String label, Widget control) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(child: _buildFieldLabel(label)),
+        Semantics(label: label, child: control),
+      ],
+    );
+  }
+
+  /// A field label above a group of buttons (segments, chips): the label names
+  /// the group, each button keeps its own name.
+  Widget _labeledGroup(String label, Widget group) {
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(child: _buildFieldLabel(label)),
+          group,
+        ],
       ),
     );
   }
@@ -2336,11 +2406,15 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          downloadProgress > 0
-              ? '${t('downloading')} ${(downloadProgress * 100).toInt()}%'
-              : t('preparing_download'),
-          style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        // Announced by screen readers when it changes
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            downloadProgress > 0
+                ? '${t('downloading')} ${(downloadProgress * 100).toInt()}%'
+                : t('preparing_download'),
+            style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
         ),
       ],
     );
@@ -2351,25 +2425,29 @@ class _SettingsScreenState extends State<SettingsScreen>
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: cs.errorContainer,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline_rounded,
-                size: 18, color: cs.onErrorContainer),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '${t('error')}: $downloadError',
-                style:
-                    textTheme.bodySmall?.copyWith(color: cs.onErrorContainer),
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.errorContainer,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline_rounded,
+                  size: 18, color: cs.onErrorContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${t('error')}: $downloadError',
+                  style:
+                      textTheme.bodySmall?.copyWith(color: cs.onErrorContainer),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2440,7 +2518,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildPiperVoicePicker(String langCode) {
+  /// [label] is the accessible name of the voice menu, whose visible label is
+  /// drawn by the caller.
+  Widget _buildPiperVoicePicker(String langCode, String label) {
     final voices = availableVoices[langCode] ?? [];
     final ref = (_activeLanguageModels[langCode] ?? '') as String;
     final hashIdx = ref.indexOf('#');
@@ -2462,21 +2542,24 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<String>(
-          key: ValueKey('piper_voice_${langCode}_$key'),
-          initialValue: selected != null ? key : '',
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(14),
-          items: [
-            DropdownMenuItem(value: '', child: Text(t('none_disabled'))),
-            ...voices.map((v) => DropdownMenuItem(
-                value: v['id'] as String,
-                child: Text(labels[v['id']] ?? v['id'],
-                    overflow: TextOverflow.ellipsis))),
-          ],
-          onChanged: (val) {
-            if (val != null) _setLanguageVoice(langCode, val);
-          },
+        Semantics(
+          label: label,
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('piper_voice_${langCode}_$key'),
+            initialValue: selected != null ? key : '',
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(14),
+            items: [
+              DropdownMenuItem(value: '', child: Text(t('none_disabled'))),
+              ...voices.map((v) => DropdownMenuItem(
+                  value: v['id'] as String,
+                  child: Text(labels[v['id']] ?? v['id'],
+                      overflow: TextOverflow.ellipsis))),
+            ],
+            onChanged: (val) {
+              if (val != null) _setLanguageVoice(langCode, val);
+            },
+          ),
         ),
         if (speakers.length > 1) ...[
           const SizedBox(height: 12),
@@ -2549,11 +2632,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildFieldLabel(label),
+          ExcludeSemantics(child: _buildFieldLabel(label)),
           switch (_activeEngine) {
-            'piper' => _buildPiperVoicePicker(langCode),
-            'windows' => _buildWindowsVoiceDropdown(langCode),
-            _ => _buildKokoroVoiceDropdown(langCode),
+            'piper' => _buildPiperVoicePicker(langCode, label),
+            'windows' => Semantics(
+                label: label, child: _buildWindowsVoiceDropdown(langCode)),
+            _ => Semantics(
+                label: label, child: _buildKokoroVoiceDropdown(langCode)),
           },
         ],
       ),
@@ -2569,58 +2654,61 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(t('voice_model')),
+        ExcludeSemantics(child: _buildFieldLabel(t('voice_model'))),
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue:
-                    availableModels.any((m) => m['id'] == selectedModelId)
-                        ? selectedModelId
-                        : (availableModels.isNotEmpty
-                            ? availableModels.first['id']
-                            : 'kokoro-multi-lang-v1_0'),
-                isExpanded: true,
-                borderRadius: BorderRadius.circular(14),
-                items: availableModels.isNotEmpty
-                    ? availableModels.map((m) {
-                        return DropdownMenuItem<String>(
-                          value: m['id'],
-                          child: Text(m['name'] ?? m['id'],
-                              overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList()
-                    : const [
-                        DropdownMenuItem(
-                          value: 'kokoro-multi-lang-v1_0',
-                          child: Text('Kokoro v1.0 (FP32, ~350 MB)'),
-                        ),
-                      ],
-                onChanged: (val) async {
-                  if (val != null && val != config!['voice']['model']) {
-                    setState(() {
-                      config!['voice']['model'] = val;
-                      for (var m in availableModels) {
-                        if (m['id'] == val) {
-                          isModelInstalled = m['installed'] ?? false;
-                          break;
+              child: Semantics(
+                label: t('voice_model'),
+                child: DropdownButtonFormField<String>(
+                  initialValue:
+                      availableModels.any((m) => m['id'] == selectedModelId)
+                          ? selectedModelId
+                          : (availableModels.isNotEmpty
+                              ? availableModels.first['id']
+                              : 'kokoro-multi-lang-v1_0'),
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(14),
+                  items: availableModels.isNotEmpty
+                      ? availableModels.map((m) {
+                          return DropdownMenuItem<String>(
+                            value: m['id'],
+                            child: Text(m['name'] ?? m['id'],
+                                overflow: TextOverflow.ellipsis),
+                          );
+                        }).toList()
+                      : const [
+                          DropdownMenuItem(
+                            value: 'kokoro-multi-lang-v1_0',
+                            child: Text('Kokoro v1.0 (FP32, ~350 MB)'),
+                          ),
+                        ],
+                  onChanged: (val) async {
+                    if (val != null && val != config!['voice']['model']) {
+                      setState(() {
+                        config!['voice']['model'] = val;
+                        for (var m in availableModels) {
+                          if (m['id'] == val) {
+                            isModelInstalled = m['installed'] ?? false;
+                            break;
+                          }
                         }
-                      }
-                    });
-                    _scheduleSave();
-                    try {
-                      final res = await apiClient.get(Uri.parse(
-                          'http://localhost/model_installed?model_id=$val'));
-                      if (res.statusCode == 200 && mounted) {
-                        setState(() {
-                          isModelInstalled =
-                              jsonDecode(res.body)['installed'] ?? false;
-                        });
-                      }
-                    } catch (_) {}
-                  }
-                },
+                      });
+                      _scheduleSave();
+                      try {
+                        final res = await apiClient.get(Uri.parse(
+                            'http://localhost/model_installed?model_id=$val'));
+                        if (res.statusCode == 200 && mounted) {
+                          setState(() {
+                            isModelInstalled =
+                                jsonDecode(res.body)['installed'] ?? false;
+                          });
+                        }
+                      } catch (_) {}
+                    }
+                  },
+                ),
               ),
             ),
             AnimatedSize(
@@ -2719,29 +2807,31 @@ class _SettingsScreenState extends State<SettingsScreen>
             downloadEngine == 'supertonic')
           _buildDownloadError(),
         const SizedBox(height: 20),
-        _buildFieldLabel(t('supertonic_quality')),
-        DropdownButtonFormField<int>(
-          key: ValueKey('supertonic_steps_$steps'),
-          initialValue: steps,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(14),
-          items: [
-            for (final entry in presets.entries)
-              DropdownMenuItem(
-                  value: entry.key,
-                  child: Text(t('supertonic_steps_${entry.value}'))),
-            // A value set by hand in the configuration file
-            if (!presets.containsKey(steps))
-              DropdownMenuItem(
-                  value: steps,
-                  child: Text(t('supertonic_steps_custom')
-                      .replaceAll('{n}', '$steps'))),
-          ],
-          onChanged: (val) {
-            if (val != null) {
-              _updateNestedConfig('voice', 'supertonic_steps', val);
-            }
-          },
+        _labeledField(
+          t('supertonic_quality'),
+          DropdownButtonFormField<int>(
+            key: ValueKey('supertonic_steps_$steps'),
+            initialValue: steps,
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(14),
+            items: [
+              for (final entry in presets.entries)
+                DropdownMenuItem(
+                    value: entry.key,
+                    child: Text(t('supertonic_steps_${entry.value}'))),
+              // A value set by hand in the configuration file
+              if (!presets.containsKey(steps))
+                DropdownMenuItem(
+                    value: steps,
+                    child: Text(t('supertonic_steps_custom')
+                        .replaceAll('{n}', '$steps'))),
+            ],
+            onChanged: (val) {
+              if (val != null) {
+                _updateNestedConfig('voice', 'supertonic_steps', val);
+              }
+            },
+          ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -2759,19 +2849,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(t('piper_precision')),
-        DropdownButtonFormField<String>(
-          key: ValueKey('piper_precision_$precision'),
-          initialValue: precision,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(14),
-          items: [
-            for (final p in const ['int8', 'fp16', 'fp32'])
-              DropdownMenuItem(value: p, child: Text(p.toUpperCase())),
-          ],
-          onChanged: (val) {
-            if (val != null) _setPiperPrecision(val);
-          },
+        _labeledField(
+          t('piper_precision'),
+          DropdownButtonFormField<String>(
+            key: ValueKey('piper_precision_$precision'),
+            initialValue: precision,
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(14),
+            items: [
+              for (final p in const ['int8', 'fp16', 'fp32'])
+                DropdownMenuItem(value: p, child: Text(p.toUpperCase())),
+            ],
+            onChanged: (val) {
+              if (val != null) _setPiperPrecision(val);
+            },
+          ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -2884,7 +2976,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(width: 12),
                   TextButton(
                     onPressed: () => _deleteInstalledModel(m),
-                    child: Text(t('delete')),
+                    // "Delete Paola", not one more "Delete" among many
+                    child: Text(t('delete'),
+                        semanticsLabel:
+                            '${t('delete')} ${_installedModelTitle(m)}'),
                   ),
                 ],
               ),
@@ -2910,24 +3005,26 @@ class _SettingsScreenState extends State<SettingsScreen>
           icon: Icons.graphic_eq_rounded,
           staggerIndex: 0,
           children: [
-            _buildFieldLabel(t('tts_engine')),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<String>(
-                segments: [
-                  // Voices installed in the system: offered only on Windows
-                  if (Platform.isWindows)
+            _labeledGroup(
+              t('tts_engine'),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  segments: [
+                    // Voices installed in the system: offered only on Windows
+                    if (Platform.isWindows)
+                      const ButtonSegment<String>(
+                          value: 'windows', label: Text('Windows')),
                     const ButtonSegment<String>(
-                        value: 'windows', label: Text('Windows')),
-                  const ButtonSegment<String>(
-                      value: 'kokoro', label: Text('Kokoro')),
-                  const ButtonSegment<String>(
-                      value: 'piper', label: Text('Piper')),
-                  const ButtonSegment<String>(
-                      value: 'supertonic', label: Text('Supertonic')),
-                ],
-                selected: {engine},
-                onSelectionChanged: (sel) => _setEngine(sel.first),
+                        value: 'kokoro', label: Text('Kokoro')),
+                    const ButtonSegment<String>(
+                        value: 'piper', label: Text('Piper')),
+                    const ButtonSegment<String>(
+                        value: 'supertonic', label: Text('Supertonic')),
+                  ],
+                  selected: {engine},
+                  onSelectionChanged: (sel) => _setEngine(sel.first),
+                ),
               ),
             ),
             const SizedBox(height: 6),
@@ -2949,25 +3046,27 @@ class _SettingsScreenState extends State<SettingsScreen>
               _ => _buildKokoroModelPicker(),
             },
             const SizedBox(height: 20),
-            _buildFieldLabel(t('default_language')),
-            DropdownButtonFormField<String>(
-              key: ValueKey('default_lang_${engine}_$currentDefaultLang'),
-              initialValue: langs.contains(currentDefaultLang)
-                  ? currentDefaultLang
-                  : null,
-              isExpanded: true,
-              borderRadius: BorderRadius.circular(14),
-              items: langs.map((code) {
-                return DropdownMenuItem(
-                  value: code,
-                  child: Text(_langName(code)),
-                );
-              }).toList(),
-              onChanged: (val) {
-                if (val != null) {
-                  _updateNestedConfig('voice', 'language', val);
-                }
-              },
+            _labeledField(
+              t('default_language'),
+              DropdownButtonFormField<String>(
+                key: ValueKey('default_lang_${engine}_$currentDefaultLang'),
+                initialValue: langs.contains(currentDefaultLang)
+                    ? currentDefaultLang
+                    : null,
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(14),
+                items: langs.map((code) {
+                  return DropdownMenuItem(
+                    value: code,
+                    child: Text(_langName(code)),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    _updateNestedConfig('voice', 'language', val);
+                  }
+                },
+              ),
             ),
           ],
         ),
@@ -3015,14 +3114,16 @@ class _SettingsScreenState extends State<SettingsScreen>
           icon: Icons.speaker_group_rounded,
           staggerIndex: 0,
           children: [
-            _buildFieldLabel(t('output_device')),
-            DropdownButtonFormField<int?>(
-              initialValue: config!['audio']['device_id'],
-              isExpanded: true,
-              borderRadius: BorderRadius.circular(14),
-              items: deviceItems,
-              onChanged: (val) =>
-                  _updateNestedConfig('audio', 'device_id', val),
+            _labeledField(
+              t('output_device'),
+              DropdownButtonFormField<int?>(
+                initialValue: config!['audio']['device_id'],
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(14),
+                items: deviceItems,
+                onChanged: (val) =>
+                    _updateNestedConfig('audio', 'device_id', val),
+              ),
             ),
             const SizedBox(height: 28),
             _buildSlider(
@@ -3151,31 +3252,34 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(t('ocr_language')),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 10.0,
-          runSpacing: 10.0,
-          children: ocrLanguages.map((lang) {
-            final isSelected = selectedLangs.contains(lang);
-            return FilterChip(
-              label: Text(lang),
-              selected: isSelected,
-              showCheckmark: true,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              onSelected: (bool selected) {
-                setState(() {
-                  if (selected) {
-                    if (!selectedLangs.contains(lang)) selectedLangs.add(lang);
-                  } else {
-                    selectedLangs.remove(lang);
-                  }
-                  config!['ocr']['language'] = selectedLangs.join('+');
-                });
-                _scheduleSave();
-              },
-            );
-          }).toList(),
+        _labeledGroup(
+          t('ocr_language'),
+          Wrap(
+            spacing: 10.0,
+            runSpacing: 10.0,
+            children: ocrLanguages.map((lang) {
+              final isSelected = selectedLangs.contains(lang);
+              return FilterChip(
+                label: Text(lang),
+                selected: isSelected,
+                showCheckmark: true,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                onSelected: (bool selected) {
+                  setState(() {
+                    if (selected) {
+                      if (!selectedLangs.contains(lang)) {
+                        selectedLangs.add(lang);
+                      }
+                    } else {
+                      selectedLangs.remove(lang);
+                    }
+                    config!['ocr']['language'] = selectedLangs.join('+');
+                  });
+                  _scheduleSave();
+                },
+              );
+            }).toList(),
+          ),
         ),
       ],
     );
@@ -3233,27 +3337,30 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (keys.containsKey(action))
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildFieldLabel(t(key)),
-                _KeycapRow(
-                  labels: [
-                    for (final label in (keys[action] as List? ?? const []))
-                      label.toString(),
-                  ],
-                  emptyLabel: t('shortcut_not_set'),
-                ),
-                if (hotkeyErrors[action] != null &&
-                    hotkeyErrors[action] != 'desktop_key')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      _hotkeyErrorText(key)!,
-                      style: textTheme.bodySmall?.copyWith(color: cs.error),
-                    ),
+            // Read as one line: "Play, Ctrl Alt S"
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildFieldLabel(t(key)),
+                  _KeycapRow(
+                    labels: [
+                      for (final label in (keys[action] as List? ?? const []))
+                        label.toString(),
+                    ],
+                    emptyLabel: t('shortcut_not_set'),
                   ),
-              ],
+                  if (hotkeyErrors[action] != null &&
+                      hotkeyErrors[action] != 'desktop_key')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _hotkeyErrorText(key)!,
+                        style: textTheme.bodySmall?.copyWith(color: cs.error),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
       const SizedBox(height: 4),
@@ -3308,46 +3415,48 @@ class _SettingsScreenState extends State<SettingsScreen>
               ['auto', 'en', 'it', 'es', 'fr'],
             ),
             const SizedBox(height: 22),
-            _buildFieldLabel(t('theme')),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<String>(
-                segments: [
-                  ButtonSegment<String>(
-                    value: 'system',
-                    icon: const Icon(Icons.brightness_auto_rounded),
-                    label: Text(t('theme_system')),
-                  ),
-                  ButtonSegment<String>(
-                    value: 'light',
-                    icon: const Icon(Icons.light_mode_rounded),
-                    label: Text(t('theme_light')),
-                  ),
-                  ButtonSegment<String>(
-                    value: 'dark',
-                    icon: const Icon(Icons.dark_mode_rounded),
-                    label: Text(t('theme_dark')),
-                  ),
-                ],
-                selected: {
-                  ['system', 'light', 'dark'].contains(currentThemeStr)
-                      ? currentThemeStr
-                      : 'system',
-                },
-                onSelectionChanged: (Set<String> selection) {
-                  final val = selection.first;
-                  setState(() {
-                    config!['theme_mode'] = val;
-                  });
-                  _scheduleSave();
-                  if (val == 'light') {
-                    themeModeNotifier.value = ThemeMode.light;
-                  } else if (val == 'dark') {
-                    themeModeNotifier.value = ThemeMode.dark;
-                  } else {
-                    themeModeNotifier.value = ThemeMode.system;
-                  }
-                },
+            _labeledGroup(
+              t('theme'),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment<String>(
+                      value: 'system',
+                      icon: const Icon(Icons.brightness_auto_rounded),
+                      label: Text(t('theme_system')),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'light',
+                      icon: const Icon(Icons.light_mode_rounded),
+                      label: Text(t('theme_light')),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'dark',
+                      icon: const Icon(Icons.dark_mode_rounded),
+                      label: Text(t('theme_dark')),
+                    ),
+                  ],
+                  selected: {
+                    ['system', 'light', 'dark'].contains(currentThemeStr)
+                        ? currentThemeStr
+                        : 'system',
+                  },
+                  onSelectionChanged: (Set<String> selection) {
+                    final val = selection.first;
+                    setState(() {
+                      config!['theme_mode'] = val;
+                    });
+                    _scheduleSave();
+                    if (val == 'light') {
+                      themeModeNotifier.value = ThemeMode.light;
+                    } else if (val == 'dark') {
+                      themeModeNotifier.value = ThemeMode.dark;
+                    } else {
+                      themeModeNotifier.value = ThemeMode.system;
+                    }
+                  },
+                ),
               ),
             ),
           ],
@@ -3357,32 +3466,34 @@ class _SettingsScreenState extends State<SettingsScreen>
           icon: Icons.memory_rounded,
           staggerIndex: 1,
           children: [
-            _buildFieldLabel(t('hardware_threads')),
-            DropdownButtonFormField<int>(
-              initialValue: config!['voice']['num_threads'] ?? 0,
-              isExpanded: true,
-              borderRadius: BorderRadius.circular(14),
-              items: [
-                DropdownMenuItem(
-                  value: 0,
-                  child: Text(
-                    t('threads_auto').replaceAll(
-                      '{count}',
-                      '${hardwareInfo?['optimal_threads'] ?? 4}',
+            _labeledField(
+              t('hardware_threads'),
+              DropdownButtonFormField<int>(
+                initialValue: config!['voice']['num_threads'] ?? 0,
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(14),
+                items: [
+                  DropdownMenuItem(
+                    value: 0,
+                    child: Text(
+                      t('threads_auto').replaceAll(
+                        '{count}',
+                        '${hardwareInfo?['optimal_threads'] ?? 4}',
+                      ),
                     ),
                   ),
-                ),
-                for (int tCount in [1, 2, 4, 6, 8, 12, 16])
-                  DropdownMenuItem(
-                    value: tCount,
-                    child: Text('$tCount thread'),
-                  ),
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  _updateNestedConfig('voice', 'num_threads', val);
-                }
-              },
+                  for (int tCount in [1, 2, 4, 6, 8, 12, 16])
+                    DropdownMenuItem(
+                      value: tCount,
+                      child: Text('$tCount thread'),
+                    ),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    _updateNestedConfig('voice', 'num_threads', val);
+                  }
+                },
+              ),
             ),
             if (hardwareInfo != null && hardwareInfo!['cpu_model'] != null) ...[
               const SizedBox(height: 12),
@@ -3529,38 +3640,41 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
+        // The switch is named by its title and described by the text below it
+        MergeSemantics(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 16),
-            Switch(
-              thumbIcon: WidgetStateProperty.resolveWith<Icon?>((states) {
-                if (states.contains(WidgetState.selected)) {
-                  return const Icon(Icons.check_rounded);
-                }
-                return null;
-              }),
-              value: value,
-              onChanged: onChanged,
-            ),
-          ],
+              const SizedBox(width: 16),
+              Switch(
+                thumbIcon: WidgetStateProperty.resolveWith<Icon?>((states) {
+                  if (states.contains(WidgetState.selected)) {
+                    return const Icon(Icons.check_rounded);
+                  }
+                  return null;
+                }),
+                value: value,
+                onChanged: onChanged,
+              ),
+            ],
+          ),
         ),
         if (footer != null) ...[
           const SizedBox(height: 12),
@@ -3599,39 +3713,42 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(label),
-        DropdownButtonFormField<String>(
-          key: ValueKey('dropdown_${section ?? 'root'}_${key}_$currentVal'),
-          initialValue: currentVal,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(14),
-          items: options.map((o) {
-            final displayName = optionNames[o] ?? o;
-            return DropdownMenuItem(value: o, child: Text(displayName));
-          }).toList(),
-          onChanged: (val) {
-            if (val != null) {
-              setState(() {
-                if (section != null) {
-                  config![section][key] = val;
-                } else {
-                  config![key] = val;
-                }
-              });
-              _scheduleSave();
-              if (key == 'gui_language') {
-                _updateTrayMenu();
-              } else if (key == 'theme_mode') {
-                if (val == 'light') {
-                  themeModeNotifier.value = ThemeMode.light;
-                } else if (val == 'system') {
-                  themeModeNotifier.value = ThemeMode.system;
-                } else {
-                  themeModeNotifier.value = ThemeMode.dark;
+        _labeledField(
+          label,
+          DropdownButtonFormField<String>(
+            key: ValueKey('dropdown_${section ?? 'root'}_${key}_$currentVal'),
+            initialValue: currentVal,
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(14),
+            items: options.map((o) {
+              final displayName = optionNames[o] ?? o;
+              return DropdownMenuItem(value: o, child: Text(displayName));
+            }).toList(),
+            onChanged: (val) {
+              if (val != null) {
+                setState(() {
+                  if (section != null) {
+                    config![section][key] = val;
+                  } else {
+                    config![key] = val;
+                  }
+                });
+                _scheduleSave();
+                if (key == 'gui_language') {
+                  _updateTrayMenu();
+                  localeNotifier.value = Locale(getCurrentLanguageCode());
+                } else if (key == 'theme_mode') {
+                  if (val == 'light') {
+                    themeModeNotifier.value = ThemeMode.light;
+                  } else if (val == 'system') {
+                    themeModeNotifier.value = ThemeMode.system;
+                  } else {
+                    themeModeNotifier.value = ThemeMode.dark;
+                  }
                 }
               }
-            }
-          },
+            },
+          ),
         ),
       ],
     );
@@ -3656,6 +3773,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       },
       promptText: t('press_a_key'),
       errorText: _hotkeyErrorText(key),
+      hintText: t('shortcut_change_hint'),
     );
   }
 
@@ -3719,13 +3837,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ),
               if (!isDefault)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: show(defaultValue),
-                  onPressed: () =>
-                      _updateNestedConfig(section, keyName, defaultValue),
-                  icon: Icon(Icons.restart_alt_rounded,
-                      size: 18, color: cs.onSurfaceVariant),
+                // Named for screen readers without a tooltip: a tooltip opens
+                // an overlay, see the slider below
+                MergeSemantics(
+                  child: Semantics(
+                    label: t('reset_default')
+                        .replaceAll('{value}', show(defaultValue)),
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          _updateNestedConfig(section, keyName, defaultValue),
+                      icon: Icon(Icons.restart_alt_rounded,
+                          size: 18, color: cs.onSurfaceVariant),
+                    ),
+                  ),
                 ),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
@@ -3745,18 +3870,31 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ],
           ),
-          Semantics(
-            label: '$label Slider',
-            value: show(val),
-            child: Slider(
-              value: val,
-              min: min,
-              max: max,
-              divisions: divisions ?? ((max - min) * 10).round(),
-              label: show(val),
-              // Rounded: a slider position is not an exact decimal
-              onChanged: (newVal) => _updateNestedConfig(
-                  section, keyName, (newVal * 100).round() / 100),
+          // A Slider always keeps a node in an overlay (for its value
+          // bubble) that Flutter grafts under the slider for screen readers.
+          // In the window's overlay, Flutter 3.50 on Windows fails to place
+          // it when the settings appear while a screen reader or the magnifier
+          // is running, and the whole accessibility tree stops updating. An
+          // overlay of its own keeps that node next to the slider.
+          Overlay.wrap(
+            alwaysSizeToContent: true,
+            clipBehavior: Clip.none,
+            // One node: the slider named by its label, with its value
+            child: MergeSemantics(
+              child: Semantics(
+                label: label,
+                value: show(val),
+                child: Slider(
+                  value: val,
+                  min: min,
+                  max: max,
+                  divisions: divisions ?? ((max - min) * 10).round(),
+                  // No value bubble (`label`): the value is in the badge above
+                  // Rounded: a slider position is not an exact decimal
+                  onChanged: (newVal) => _updateNestedConfig(
+                      section, keyName, (newVal * 100).round() / 100),
+                ),
+              ),
             ),
           ),
         ],
@@ -3839,6 +3977,9 @@ class ShortcutRecorderWidget extends StatefulWidget {
   /// Shown under the field when the shortcut is not working.
   final String? errorText;
 
+  /// Told by screen readers on the field: how to change the shortcut.
+  final String? hintText;
+
   const ShortcutRecorderWidget({
     super.key,
     required this.label,
@@ -3847,6 +3988,7 @@ class ShortcutRecorderWidget extends StatefulWidget {
     required this.onChanged,
     required this.promptText,
     this.errorText,
+    this.hintText,
   });
 
   @override
@@ -3874,7 +4016,9 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
     _focusNode.addListener(() {
       if (!mounted) return;
       setState(() {
-        _isListening = _focusNode.hasFocus;
+        // Not hasFocus: the InkWell inside has focus while the field waits to
+        // be activated, and that is not listening yet
+        _isListening = _focusNode.hasPrimaryFocus;
         if (_isListening) {
           _pulseController.repeat(reverse: true);
         } else {
@@ -3884,6 +4028,20 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
       });
     });
   }
+
+  /// The shortcut as a screen reader says it: "Ctrl + Alt + S".
+  String _spokenShortcut() {
+    final parts = [
+      for (final m in _currentModifier.split('+'))
+        if (m.isNotEmpty) _keyName(m),
+      if (_currentValue.isNotEmpty) _keyName(_currentValue),
+    ];
+    return parts.join(' + ');
+  }
+
+  static String _keyName(String key) => key.length == 1
+      ? key.toUpperCase()
+      : key[0].toUpperCase() + key.substring(1);
 
   @override
   void didUpdateWidget(covariant ShortcutRecorderWidget oldWidget) {
@@ -3913,18 +4071,34 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          widget.label,
-          style: textTheme.labelLarge?.copyWith(
-            color: cs.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+        // The field itself carries the label for screen readers
+        ExcludeSemantics(
+          child: Text(
+            widget.label,
+            style: textTheme.labelLarge?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         const SizedBox(height: 8),
         Focus(
           focusNode: _focusNode,
+          // Tab reaches the field through its InkWell, which starts recording
+          // when activated: reaching this node by Tab would start recording at
+          // once and record the next Tab as the shortcut.
+          skipTraversal: true,
           onKeyEvent: (node, event) {
+            // Keys reach this node also from the InkWell inside it: only a
+            // field that is recording takes them
+            if (!_isListening) return KeyEventResult.ignored;
             if (event is KeyDownEvent) {
+              // Tab leaves the field without recording, for keyboard users
+              if (event.logicalKey == LogicalKeyboardKey.tab) {
+                _focusNode.unfocus(
+                    disposition: UnfocusDisposition.previouslyFocusedChild);
+                return KeyEventResult.handled;
+              }
               // Modifiers alone wait for the key they go with
               if (_modifierKeys.contains(event.logicalKey)) {
                 return KeyEventResult.handled;
@@ -3947,87 +4121,104 @@ class _ShortcutRecorderWidgetState extends State<ShortcutRecorderWidget>
                 _currentModifier = modifier;
               });
               widget.onChanged(modifier, keyStr);
-              _focusNode.unfocus();
+              // Back to the field, so keyboard users keep their place
+              _focusNode.unfocus(
+                  disposition: UnfocusDisposition.previouslyFocusedChild);
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
           },
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () {
-              if (_isListening) {
-                _focusNode.unfocus();
-              } else {
-                _focusNode.requestFocus();
-              }
-            },
-            child: AnimatedBuilder(
-              animation: _pulseController,
-              builder: (context, _) {
-                final double pulse = _pulseController.value;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: _isListening
-                        ? Color.lerp(
-                            cs.primaryContainer.withValues(alpha: 0.35),
-                            cs.primaryContainer.withValues(alpha: 0.65),
-                            pulse,
-                          )
-                        : cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _isListening
-                          ? Color.lerp(cs.primary, cs.tertiary, pulse)!
-                          : widget.errorText != null
-                              ? cs.error
-                              : cs.outlineVariant.withValues(alpha: 0.7),
-                      width: _isListening || widget.errorText != null ? 2 : 1,
-                    ),
-                  ),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    layoutBuilder: (currentChild, previousChildren) {
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: currentChild,
-                      );
-                    },
-                    child: _isListening
-                        ? Text(
-                            widget.promptText,
-                            key: const ValueKey('listening'),
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: cs.primary,
-                              fontWeight: FontWeight.w600,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          )
-                        : _KeycapRow(
-                            key: ValueKey(
-                                'key_${_currentModifier}_$_currentValue'),
-                            labels: [
-                              for (final m in _currentModifier.split('+'))
-                                if (m.isNotEmpty) m.toUpperCase(),
-                              (_currentValue.isEmpty ? '...' : _currentValue)
-                                  .toUpperCase(),
-                            ],
-                          ),
-                  ),
-                );
+          child: Semantics(
+            button: true,
+            label: widget.label,
+            value: _isListening ? widget.promptText : _spokenShortcut(),
+            hint: widget.errorText ?? widget.hintText,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                if (_isListening) {
+                  _focusNode.unfocus();
+                } else {
+                  _focusNode.requestFocus();
+                }
               },
+              child: ExcludeSemantics(
+                child: AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, _) {
+                    final double pulse = _pulseController.value;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: _isListening
+                            ? Color.lerp(
+                                cs.primaryContainer.withValues(alpha: 0.35),
+                                cs.primaryContainer.withValues(alpha: 0.65),
+                                pulse,
+                              )
+                            : cs.surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _isListening
+                              ? Color.lerp(cs.primary, cs.tertiary, pulse)!
+                              : widget.errorText != null
+                                  ? cs.error
+                                  : cs.outlineVariant.withValues(alpha: 0.7),
+                          width:
+                              _isListening || widget.errorText != null ? 2 : 1,
+                        ),
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        layoutBuilder: (currentChild, previousChildren) {
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: currentChild,
+                          );
+                        },
+                        child: _isListening
+                            ? Text(
+                                widget.promptText,
+                                key: const ValueKey('listening'),
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.w600,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              )
+                            : _KeycapRow(
+                                key: ValueKey(
+                                    'key_${_currentModifier}_$_currentValue'),
+                                labels: [
+                                  for (final m in _currentModifier.split('+'))
+                                    if (m.isNotEmpty) m.toUpperCase(),
+                                  (_currentValue.isEmpty
+                                          ? '...'
+                                          : _currentValue)
+                                      .toUpperCase(),
+                                ],
+                              ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
         if (widget.errorText != null)
           Padding(
             padding: const EdgeInsets.only(top: 6, left: 16, right: 16),
-            child: Text(
-              widget.errorText!,
-              style: textTheme.bodySmall?.copyWith(color: cs.error),
+            // Already told by the field, as its hint
+            child: ExcludeSemantics(
+              child: Text(
+                widget.errorText!,
+                style: textTheme.bodySmall?.copyWith(color: cs.error),
+              ),
             ),
           ),
       ],

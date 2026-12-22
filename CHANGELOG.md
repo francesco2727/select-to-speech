@@ -28,6 +28,14 @@ All notable changes to this project will be documented in this file.
 - **Notice While a Voice Downloads**: a reading that has to download its voice first (Kokoro, ~350 MB, or a Piper voice) shows a desktop notification, and another one if the download fails. Before, nothing happened for half a minute.
 
 ### Changed
+- **Settings Readable With a Screen Reader**: the settings window exposes names, roles and headings to screen readers such as Narrator and NVDA through UI Automation (the same semantics reach AT-SPI on Linux).
+  - Every menu, switch and slider is named by its label ("Italian voice, Alloy"), and switches also read their description; before, the labels and descriptions of a card were joined into one long text and the controls had no name.
+  - Card titles are headings, so a screen reader can jump from one section to the next; button groups (engine, theme, OCR languages) are named by their label.
+  - The texts Material gives screen readers ("Tab 1 of 5", menus) follow the language of the interface instead of always being in English.
+  - A shortcut field reads as a button with its shortcut ("Read key, Ctrl + Alt + S"), how to change it and its error, if any.
+  - Download progress and download errors are live regions, which screen readers can announce as they change.
+  - The reset button of the sliders says what it does ("Reset to the default value (1.00x)") instead of only the value, and each Delete button of the downloaded voices names its voice ("Delete Paola").
+  - Reading under the pointer on the settings window reads its texts, buttons and menus through UI Automation instead of falling back to OCR (card titles are still read by OCR).
 - **The Same Speed With Every Engine**: a speed now means the same pace whichever engine reads (`audio_shaping.py`). Before, the value was handed to the model as it was, and each followed it its own way: asked for 2×, Piper spoke 1.5× faster, Kokoro 1.8×, Supertonic 2.35×; and at speed 1 Supertonic read Italian about a fifth slower than the others.
   - Each engine is asked for the speed that gives the pace wanted, from its measured response; what a model cannot reach is done by stretching the audio at the same pitch.
   - The speed slider now goes up to 3× (`audio.speed`, 0.5–3.0).
@@ -52,6 +60,8 @@ All notable changes to this project will be documented in this file.
   - Reading under the pointer (Alt+E) uses the same photographs: Spectacle is no longer its fallback.
 
 ### Fixed
+- **Settings Window Silent for Screen Readers on Windows**: when the app started while the Magnifier, Narrator or another assistive program was running, the settings window stayed, for them, an empty "Select to Speech" frame: Flutter 3.50 on Windows could not place the node a Slider keeps in the window's overlay for its value bubble, rejected that update of the accessibility tree and every later one. The sliders now have an overlay of their own (and no value bubble: the value is in the badge next to the label), and the reset button of the sliders is named without a tooltip, which opens an overlay too.
+- **Shortcut Fields and the Keyboard**: moving with Tab onto a shortcut field in the settings started recording at once, so the next Tab became the shortcut and keyboard users could not get past the field. Tab now stops on the field without recording; Enter or Space starts recording, Tab leaves it unchanged, and after a key is recorded the focus stays on the field.
 - **Numbers Read by Supertonic**: Supertonic reads the characters it is given, and with digits it lost parts of years, decimals, times and units (Kokoro and Piper have numbers read by espeak-ng). The app now writes numbers out in words before giving the text to Supertonic (`number_words.py`, with the new dependency `num2words`): whole numbers and thousands (`1.250.000`), decimals, years, dates (`25/12/2024`, `2024-12-25`), times (`15:30`), ordinals (`3º`, `2ª`, `3rd`, `1er`), prices with cents (`12,50 €`), units of measure (`2,5 kg`, `120 km/h`), version numbers, phone numbers and codes starting with zero (digit by digit).
   - A number the language writes as one long word is given a part at a time (`2002` as "duemila due", `3582` as "tremila cinquecento ottantadue"): of "duemiladue" the model said "duemila".
   - Dates with the name of the month, prices and units are written out in Italian, English, Spanish and French; plain numbers, decimals and times in the 26 Supertonic languages num2words knows. Bulgarian, Croatian, Estonian, Greek and Hindi keep their digits, as before.
